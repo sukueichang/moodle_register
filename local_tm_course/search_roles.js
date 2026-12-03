@@ -14,6 +14,10 @@
     var activeCell = null;
     var activeUserid = 0;
     var loading = false;
+    var editorLocked = false;
+    var activeRequireConfirm = !!cfg.requireConfirm;
+    var loadedAssigned = {};
+    var loadedNames = {};
 
     function apiUrl(params) {
         var q = [];
@@ -44,11 +48,63 @@
         if (!open) {
             activeCell = null;
             activeUserid = 0;
+            editorLocked = false;
+            activeRequireConfirm = !!cfg.requireConfirm;
+            loadedAssigned = {};
+            loadedNames = {};
             body.innerHTML = '';
+            if (saveBtn) {
+                saveBtn.hidden = false;
+                saveBtn.disabled = false;
+            }
         }
     }
 
+    function rememberRoles(data) {
+        loadedAssigned = {};
+        loadedNames = {};
+        (data.roles || []).forEach(function(role) {
+            var id = String(role.id);
+            loadedNames[id] = String(role.name || role.shortname || id);
+            if (role.assigned) {
+                loadedAssigned[id] = true;
+            }
+        });
+    }
+
+    function changeSummary() {
+        var desired = {};
+        body.querySelectorAll('input[type="checkbox"]:checked').forEach(function(el) {
+            desired[String(el.value)] = true;
+        });
+        var adds = [];
+        var removes = [];
+        Object.keys(desired).forEach(function(id) {
+            if (!loadedAssigned[id]) {
+                adds.push(loadedNames[id] || id);
+            }
+        });
+        Object.keys(loadedAssigned).forEach(function(id) {
+            if (!desired[id]) {
+                removes.push(loadedNames[id] || id);
+            }
+        });
+        adds.sort();
+        removes.sort();
+        return {adds: adds, removes: removes};
+    }
+
+    function formatChangeList(names) {
+        if (!names.length) {
+            return cfg.str.confirmNone;
+        }
+        return '\n' + names.map(function(name) {
+            return '- ' + name;
+        }).join('\n');
+    }
+
     function renderCheckboxes(data) {
+        rememberRoles(data);
         var html = '';
         var hasReadonly = data.readonlyroles && data.readonlyroles.length;
         var hasEditable = data.roles && data.roles.length;
@@ -171,6 +227,16 @@
                     throw new Error(data.error || 'load');
                 }
                 titleEl.textContent = cfg.str.modalTitle.replace('{$a}', data.fullname);
+                editorLocked = !!data.locked;
+                activeRequireConfirm = !!cfg.requireConfirm || !!data.requireconfirm;
+                rememberRoles(data);
+                if (editorLocked) {
+                    body.innerHTML = '<p class="text-muted mb-0">' + escapeHtml(data.lockmessage || cfg.str.locked) + '</p>';
+                    saveBtn.hidden = true;
+                    saveBtn.disabled = true;
+                    return;
+                }
+                saveBtn.hidden = false;
                 renderCheckboxes(data);
                 saveBtn.disabled = false;
             })
@@ -183,8 +249,21 @@
     }
 
     function saveRoles() {
-        if (!activeUserid || !activeCell || loading) {
+        if (!activeUserid || !activeCell || loading || editorLocked) {
             return;
+        }
+        var summary = changeSummary();
+        if (activeRequireConfirm) {
+            if (!summary.adds.length && !summary.removes.length) {
+                window.alert(cfg.str.confirmNoChange);
+                return;
+            }
+            var message = cfg.str.confirmIntro + '\n'
+                + cfg.str.confirmAdd + ' ' + formatChangeList(summary.adds) + '\n'
+                + cfg.str.confirmRemove + ' ' + formatChangeList(summary.removes);
+            if (!window.confirm(message)) {
+                return;
+            }
         }
         var checked = body.querySelectorAll('input[type="checkbox"]:checked');
         var roleids = [];

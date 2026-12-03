@@ -53,6 +53,17 @@ if ($action === 'toggle' && confirm_sesskey()) {
     }
 }
 
+if ($action === 'save_sales_roles' && confirm_sesskey()) {
+    $adjustable = optional_param_array('adjustable', [], PARAM_INT);
+    $protected = optional_param_array('protected', [], PARAM_INT);
+    try {
+        permissions_manager::save_sales_role_lists($adjustable, $protected);
+        redirect($PAGE->url, get_string('perm_sales_roles_saved', 'local_tm_course'), null, \core\output\notification::NOTIFY_SUCCESS);
+    } catch (\moodle_exception $e) {
+        redirect($PAGE->url, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+    }
+}
+
 $batchrules = permissions_manager::get_rules_for_target(permissions_manager::TARGET_BATCH);
 $attendancerules = permissions_manager::get_rules_for_target(permissions_manager::TARGET_ATTENDANCE);
 
@@ -92,6 +103,10 @@ echo $OUTPUT->header();
         <button type="button" class="tm-perm-entry" data-target="perm-attendance">
             <div style="font-weight:700;color:#0b5f7a;"><?php echo s(get_string('perm_block_attendance_title', 'local_tm_course')); ?></div>
             <div class="tm-session-muted" style="margin-top:4px;"><?php echo s(get_string('perm_block_attendance_desc', 'local_tm_course')); ?></div>
+        </button>
+        <button type="button" class="tm-perm-entry" data-target="perm-sales-roles">
+            <div style="font-weight:700;color:#0b5f7a;"><?php echo s(get_string('perm_block_sales_roles_title', 'local_tm_course')); ?></div>
+            <div class="tm-session-muted" style="margin-top:4px;"><?php echo s(get_string('perm_block_sales_roles_desc', 'local_tm_course')); ?></div>
         </button>
     </div>
 
@@ -171,6 +186,75 @@ echo $OUTPUT->header();
         </div>
         <div style="padding:14px;">
             <?php $render_rules($batchrules, permissions_manager::TARGET_BATCH); ?>
+        </div>
+    </section>
+
+    <?php
+    $salesroles = permissions_manager::get_configurable_system_roles();
+    $salesroleids = array_map(static function(array $role): int {
+        return (int)$role['id'];
+    }, $salesroles);
+    $salesadjustable = array_fill_keys(permissions_manager::get_configured_sales_adjustable_roleids(), true);
+    $salesprotected = array_fill_keys(permissions_manager::get_configured_sales_protected_roleids(), true);
+    $salesclassified = permissions_manager::classify_sales_role_lists(
+        array_keys($salesadjustable),
+        array_keys($salesprotected),
+        $salesroleids
+    );
+    ?>
+    <section id="perm-sales-roles" class="mb-4 tm-perm-section" hidden>
+        <div style="padding:12px 14px;background:#0b5f7a;color:#fff;">
+            <div style="font-weight:700;"><?php echo s(get_string('perm_block_sales_roles_title', 'local_tm_course')); ?></div>
+            <div style="opacity:.9;font-size:13px;margin-top:2px;"><?php echo s(get_string('perm_block_sales_roles_desc', 'local_tm_course')); ?></div>
+        </div>
+        <div style="padding:14px;">
+            <p class="text-muted"><?php echo get_string('perm_sales_roles_intro', 'local_tm_course'); ?></p>
+            <?php if (!$salesclassified['ok']): ?>
+                <div class="tm-alert tm-alert-warning"><?php
+                    if ($salesclassified['conflict'] !== []) {
+                        $conflictnames = [];
+                        foreach ($salesroles as $role) {
+                            if (in_array((int)$role['id'], $salesclassified['conflict'], true)) {
+                                $conflictnames[] = $role['name'];
+                            }
+                        }
+                        echo s(get_string('sales_role_list_conflict', 'local_tm_course', implode('、', $conflictnames)));
+                    } else {
+                        echo s(get_string('sales_role_unknown', 'local_tm_course'));
+                    }
+                ?></div>
+            <?php endif; ?>
+            <form method="post" action="">
+                <input type="hidden" name="sesskey" value="<?php echo sesskey(); ?>">
+                <input type="hidden" name="action" value="save_sales_roles">
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
+                    <fieldset>
+                        <legend style="font-size:1rem;font-weight:700;"><?php echo s(get_string('perm_sales_adjustable', 'local_tm_course')); ?></legend>
+                        <?php if ($salesroles === []): ?>
+                            <p class="text-muted mb-0"><?php echo get_string('search_roles_no_options', 'local_tm_course'); ?></p>
+                        <?php else: foreach ($salesroles as $role): ?>
+                            <label style="display:block;margin:0 0 6px;">
+                                <input type="checkbox" name="adjustable[]" value="<?php echo (int)$role['id']; ?>" <?php echo isset($salesadjustable[$role['id']]) ? 'checked' : ''; ?>>
+                                <?php echo s($role['name']); ?>
+                                <span class="text-muted">(<?php echo s($role['shortname']); ?>)</span>
+                            </label>
+                        <?php endforeach; endif; ?>
+                    </fieldset>
+                    <fieldset>
+                        <legend style="font-size:1rem;font-weight:700;"><?php echo s(get_string('perm_sales_protected', 'local_tm_course')); ?></legend>
+                        <?php if ($salesroles === []): ?>
+                            <p class="text-muted mb-0"><?php echo get_string('search_roles_no_options', 'local_tm_course'); ?></p>
+                        <?php else: foreach ($salesroles as $role): ?>
+                            <label style="display:block;margin:0 0 6px;">
+                                <input type="checkbox" name="protected[]" value="<?php echo (int)$role['id']; ?>" <?php echo isset($salesprotected[$role['id']]) ? 'checked' : ''; ?>>
+                                <?php echo s($role['name']); ?>
+                                <span class="text-muted">(<?php echo s($role['shortname']); ?>)</span>
+                            </label>
+                        <?php endforeach; endif; ?>
+                    </fieldset>
+                </div>
+                <button type="submit" class="btn btn-tm-primary mt-3"><?php echo get_string('savechanges'); ?></button>
+            </form>
         </div>
     </section>
 

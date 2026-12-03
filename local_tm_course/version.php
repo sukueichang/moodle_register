@@ -16,7 +16,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version   = 2026120301;   // 5.29.21 grading sync writes only on substantive change
+$plugin->version   = 2026120301;   // 5.29.21 grading sync and sales system-role changes
 $plugin->release   = '5.29.21';
 $plugin->requires  = 2020060900;   // Moodle 3.9+ (compatible with 3.10.x)
 $plugin->component = 'local_tm_course';

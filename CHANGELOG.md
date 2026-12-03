@@ -3,7 +3,12 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
-## [5.29.21] - 2026-12-03 - Grading sync writes only when state changes
+## [5.29.21] - 2026-12-03 - Grading sync and sales system-role changes
+
+### Added
+- Users who already have batch enrolment access can grant and remove the system roles an administrator lists on the existing permissions page. The list starts empty.
+- Site administrators, the signed-in sales user, and anyone holding a configured protected role stay read-only for sales. A role cannot be in both lists. Sales see only the roles they may change, confirm the additions and removals, and the plugin does not grant `moodle/role:assign`.
+- Role changes are system-context assignments only and are recorded by Moodle's own role logs. Course roles, batch enrolment, and the site-admin role editor are unchanged.
 
 ### Fixed
 - The 10-minute grading sync still revisits open and completed requests. It no longer rewrites the request, learner rows, or `timemodified` when status and learner progress are unchanged, and it does not send a completion notice for that pass.

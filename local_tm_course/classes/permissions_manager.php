@@ -433,6 +433,329 @@ class permissions_manager {
     }
 
     /**
+     * Editor save. Site administrators keep the existing editor. Everyone else is limited to the sales rules.
+     *
+     * @param int[] $roleids
+     */
+    public static function save_system_roles_from_editor(int $targetuserid, array $roleids): void {
+        if (is_siteadmin()) {
+            self::set_user_system_roles($targetuserid, $roleids);
+            return;
+        }
+        self::set_sales_user_system_roles($targetuserid, $roleids);
+    }
+
+    /**
+     * @return int[]
+     */
+    public static function get_configured_sales_adjustable_roleids(): array {
+        return self::parse_configured_roleids((string)get_config('local_tm_course', 'sales_adjustable_roleids'));
+    }
+
+    /**
+     * @return int[]
+     */
+    public static function get_configured_sales_protected_roleids(): array {
+        return self::parse_configured_roleids((string)get_config('local_tm_course', 'sales_protected_roleids'));
+    }
+
+    /**
+     * Configured adjustable roles, minus any role that is also protected.
+     *
+     * @return int[]
+     */
+    public static function get_effective_sales_adjustable_roleids(): array {
+        return array_values(array_diff(
+            self::get_configured_sales_adjustable_roleids(),
+            self::get_configured_sales_protected_roleids()
+        ));
+    }
+
+    /**
+     * @param int[] $adjustable
+     * @param int[] $protected
+     * @param int[] $validroleids
+     * @return array{adjustable:int[],protected:int[],unknown:int[],conflict:int[],effectiveadjustable:int[],ok:bool}
+     */
+    public static function classify_sales_role_lists(array $adjustable, array $protected, array $validroleids): array {
+        $normalize = static function(array $ids): array {
+            $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static function(int $id): bool {
+                return $id > 0;
+            })));
+            sort($ids, SORT_NUMERIC);
+            return $ids;
+        };
+
+        $adjustable = $normalize($adjustable);
+        $protected = $normalize($protected);
+        $valid = array_fill_keys($normalize($validroleids), true);
+        $unknown = [];
+        foreach (array_merge($adjustable, $protected) as $roleid) {
+            if (!isset($valid[$roleid])) {
+                $unknown[$roleid] = $roleid;
+            }
+        }
+        $conflict = array_values(array_intersect($adjustable, $protected));
+        return [
+            'adjustable' => $adjustable,
+            'protected' => $protected,
+            'unknown' => array_values($unknown),
+            'conflict' => $conflict,
+            'effectiveadjustable' => array_values(array_diff($adjustable, $protected)),
+            'ok' => $unknown === [] && $conflict === [],
+        ];
+    }
+
+    /**
+     * @param int[] $adjustable
+     * @param int[] $protected
+     */
+    public static function save_sales_role_lists(array $adjustable, array $protected): void {
+        $context = \context_system::instance();
+        if (!has_capability('local/tm_course:manage', $context)) {
+            throw new \moodle_exception('sales_role_forbidden', 'local_tm_course');
+        }
+
+        $valid = array_map(static function(array $role): int {
+            return (int)$role['id'];
+        }, self::get_configurable_system_roles());
+        $result = self::classify_sales_role_lists($adjustable, $protected, $valid);
+        if ($result['unknown'] !== []) {
+            throw new \moodle_exception('sales_role_unknown', 'local_tm_course');
+        }
+        if ($result['conflict'] !== []) {
+            $names = [];
+            foreach (self::get_configurable_system_roles() as $role) {
+                if (in_array((int)$role['id'], $result['conflict'], true)) {
+                    $names[] = (string)$role['name'];
+                }
+            }
+            throw new \moodle_exception('sales_role_list_conflict', 'local_tm_course', '', implode('、', $names));
+        }
+
+        set_config('sales_adjustable_roleids', implode(',', $result['adjustable']), 'local_tm_course');
+        set_config('sales_protected_roleids', implode(',', $result['protected']), 'local_tm_course');
+    }
+
+    /**
+     * @return array<int,array{id:int,shortname:string,name:string}>
+     */
+    public static function get_configurable_system_roles(): array {
+        $context = \context_system::instance();
+        $roles = role_fix_names(get_all_roles($context), $context, ROLENAME_ORIGINAL, false);
+        $out = [];
+        foreach ($roles as $roleid => $role) {
+            $shortname = (string)($role->shortname ?? '');
+            if ($shortname === '') {
+                continue;
+            }
+            $out[] = [
+                'id' => (int)$roleid,
+                'shortname' => $shortname,
+                'name' => self::role_display_name($role, $context),
+            ];
+        }
+        usort($out, static function(array $a, array $b): int {
+            return strcmp($a['name'], $b['name']);
+        });
+        return $out;
+    }
+
+    public static function user_has_sales_protected_role(int $userid): bool {
+        global $DB;
+        $protected = self::get_configured_sales_protected_roleids();
+        if ($userid < 1 || $protected === []) {
+            return false;
+        }
+        [$insql, $params] = $DB->get_in_or_equal($protected, SQL_PARAMS_NAMED, 'pr');
+        $params['userid'] = $userid;
+        return $DB->record_exists_select('role_assignments', "userid = :userid AND roleid $insql", $params);
+    }
+
+    /**
+     * Empty when this sales user may edit the target. Otherwise self, siteadmin, or protected.
+     */
+    public static function sales_role_edit_block_code(int $targetuserid): string {
+        global $USER;
+        if ((int)$USER->id === $targetuserid) {
+            return 'self';
+        }
+        if (is_siteadmin($targetuserid)) {
+            return 'siteadmin';
+        }
+        if (self::user_has_sales_protected_role($targetuserid)) {
+            return 'protected';
+        }
+        return '';
+    }
+
+    /**
+     * @param int[] $userids
+     * @return int[]
+     */
+    public static function filter_sales_editable_userids(int $actorid, array $userids): array {
+        global $DB;
+
+        $userids = array_values(array_unique(array_filter(array_map('intval', $userids), static function(int $id): bool {
+            return $id > 0;
+        })));
+        if ($userids === [] || self::get_effective_sales_adjustable_roleids() === []) {
+            return [];
+        }
+
+        $blocked = [];
+        $protected = self::get_configured_sales_protected_roleids();
+        if ($protected !== []) {
+            [$rinsql, $rparams] = $DB->get_in_or_equal($protected, SQL_PARAMS_NAMED, 'pr');
+            [$uinsql, $uparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid');
+            $params = $rparams + $uparams;
+            $blocked = array_map('intval', $DB->get_fieldset_sql(
+                "SELECT DISTINCT userid FROM {role_assignments} WHERE roleid $rinsql AND userid $uinsql",
+                $params
+            ));
+        }
+        $blocked = array_fill_keys($blocked, true);
+
+        $out = [];
+        foreach ($userids as $userid) {
+            if ($userid === $actorid || is_siteadmin($userid) || isset($blocked[$userid])) {
+                continue;
+            }
+            $out[] = $userid;
+        }
+        return $out;
+    }
+
+    /**
+     * @param int[] $roleids Desired system roles inside the sales adjustable list.
+     */
+    public static function set_sales_user_system_roles(int $targetuserid, array $roleids): void {
+        global $DB, $USER;
+
+        if (!self::user_can_batch_enrol($USER)) {
+            throw new \moodle_exception('sales_role_forbidden', 'local_tm_course');
+        }
+        if ($targetuserid < 2) {
+            throw new \moodle_exception('invaliduser', 'error');
+        }
+        $target = $DB->get_record('user', ['id' => $targetuserid, 'deleted' => 0], '*', MUST_EXIST);
+        if (isguestuser($target)) {
+            throw new \moodle_exception('invaliduser', 'error');
+        }
+
+        $block = self::sales_role_edit_block_code($targetuserid);
+        if ($block === 'self') {
+            throw new \moodle_exception('sales_role_self', 'local_tm_course');
+        }
+        if ($block === 'siteadmin') {
+            throw new \moodle_exception('sales_role_siteadmin', 'local_tm_course');
+        }
+        if ($block === 'protected') {
+            throw new \moodle_exception('sales_role_protected_user', 'local_tm_course');
+        }
+
+        $adjustable = self::get_effective_sales_adjustable_roleids();
+        $roleids = array_values(array_unique(array_filter(array_map('intval', $roleids), static function(int $id): bool {
+            return $id > 0;
+        })));
+        foreach ($roleids as $roleid) {
+            if (!in_array($roleid, $adjustable, true)) {
+                throw new \moodle_exception('sales_role_not_allowed', 'local_tm_course');
+            }
+        }
+
+        $context = \context_system::instance();
+        $current = self::get_user_system_roleids($targetuserid);
+        $currentadjustable = array_values(array_intersect($current, $adjustable));
+        $toassign = array_values(array_diff($roleids, $current));
+        $tounassign = array_values(array_diff($currentadjustable, $roleids));
+
+        foreach ($toassign as $roleid) {
+            role_assign((int)$roleid, $targetuserid, $context->id);
+        }
+        foreach ($tounassign as $roleid) {
+            role_unassign((int)$roleid, $targetuserid, $context->id);
+        }
+    }
+
+    /**
+     * @return array<string,mixed>
+     */
+    public static function editor_role_payload(int $targetuserid): array {
+        global $DB;
+
+        if (!is_siteadmin() && !self::user_can_batch_enrol()) {
+            throw new \moodle_exception('sales_role_forbidden', 'local_tm_course');
+        }
+        if ($targetuserid < 2) {
+            throw new \moodle_exception('invaliduser', 'error');
+        }
+        $user = $DB->get_record('user', ['id' => $targetuserid, 'deleted' => 0], '*', MUST_EXIST);
+        if (isguestuser($user)) {
+            throw new \moodle_exception('invaliduser', 'error');
+        }
+
+        $assigned = self::get_user_system_roleids($targetuserid);
+        $assignedmap = array_fill_keys($assigned, true);
+        $display = self::get_users_system_role_shortnames([$targetuserid]);
+        $base = [
+            'ok' => true,
+            'userid' => $targetuserid,
+            'fullname' => fullname($user),
+            'username' => (string)$user->username,
+            'displayroles' => $display[$targetuserid] ?? '',
+        ];
+
+        if (is_siteadmin()) {
+            $roles = [];
+            foreach (self::get_system_roles_options() as $role) {
+                $roles[] = [
+                    'id' => $role['id'],
+                    'shortname' => $role['shortname'],
+                    'name' => $role['name'],
+                    'assigned' => isset($assignedmap[$role['id']]),
+                ];
+            }
+            return $base + [
+                'readonlyroles' => self::get_user_readonly_system_roles($targetuserid),
+                'roles' => $roles,
+                'locked' => false,
+                'lockmessage' => '',
+                'requireconfirm' => false,
+            ];
+        }
+
+        $block = self::sales_role_edit_block_code($targetuserid);
+        $roles = [];
+        if ($block === '') {
+            $adjustable = array_fill_keys(self::get_effective_sales_adjustable_roleids(), true);
+            foreach (self::get_configurable_system_roles() as $role) {
+                if (!isset($adjustable[$role['id']])) {
+                    continue;
+                }
+                $roles[] = [
+                    'id' => $role['id'],
+                    'shortname' => $role['shortname'],
+                    'name' => $role['name'],
+                    'assigned' => isset($assignedmap[$role['id']]),
+                ];
+            }
+        }
+        $lockstring = [
+            'self' => 'sales_role_self',
+            'siteadmin' => 'sales_role_siteadmin',
+            'protected' => 'sales_role_protected_user',
+        ];
+        return $base + [
+            'readonlyroles' => [],
+            'roles' => $roles,
+            'locked' => $block !== '',
+            'lockmessage' => isset($lockstring[$block]) ? get_string($lockstring[$block], 'local_tm_course') : '',
+            'requireconfirm' => true,
+        ];
+    }
+
+    /**
      * @return \stdClass[] indexed by id
      */
     public static function get_rules(): array {
