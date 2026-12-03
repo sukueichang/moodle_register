@@ -182,6 +182,83 @@ class sales_role_adjustment_test extends \advanced_testcase {
         $this->assertTrue($this->has_role_in_context($protected, $learner->id, \context_course::instance($course->id)->id));
     }
 
+    public function test_sales_can_add_and_remove_several_adjustable_roles_together(): void {
+        $this->resetAfterTest();
+        $sales = $this->make_sales();
+        $learner = $this->getDataGenerator()->create_user();
+        $first = $this->make_role('tmadjusta');
+        $second = $this->make_role('tmadjustb');
+        $other = $this->make_role('tmother');
+        $courserole = $this->make_role('tmcourse');
+        $course = $this->getDataGenerator()->create_course();
+        $coursecontext = \context_course::instance($course->id);
+        role_assign($other, $learner->id, \context_system::instance()->id);
+        role_assign($courserole, $learner->id, $coursecontext->id);
+        set_config('sales_adjustable_roleids', $first . ',' . $second, 'local_tm_course');
+
+        $this->setUser($sales);
+        permissions_manager::save_system_roles_from_editor($learner->id, [$first, $second]);
+        $roles = permissions_manager::get_user_system_roleids($learner->id);
+        $this->assertContains($first, $roles);
+        $this->assertContains($second, $roles);
+        $this->assertContains($other, $roles);
+        $this->assertFalse($this->has_role_in_context($first, $learner->id, $coursecontext->id));
+        $this->assertTrue($this->has_role_in_context($courserole, $learner->id, $coursecontext->id));
+
+        $payload = permissions_manager::editor_role_payload($learner->id);
+        $ids = array_map('intval', array_column($payload['roles'], 'id'));
+        sort($ids);
+        $expected = [$first, $second];
+        sort($expected);
+        $this->assertSame($expected, $ids);
+        $assigned = [];
+        foreach ($payload['roles'] as $role) {
+            if (!empty($role['assigned'])) {
+                $assigned[] = (int)$role['id'];
+            }
+        }
+        sort($assigned);
+        $this->assertSame($expected, $assigned);
+
+        permissions_manager::save_system_roles_from_editor($learner->id, [$second]);
+        $roles = permissions_manager::get_user_system_roleids($learner->id);
+        $this->assertNotContains($first, $roles);
+        $this->assertContains($second, $roles);
+        $this->assertContains($other, $roles);
+        $this->assertTrue($this->has_role_in_context($courserole, $learner->id, $coursecontext->id));
+    }
+
+    public function test_course_protected_role_is_hidden_from_system_column_and_blocks_edit(): void {
+        $this->resetAfterTest();
+        $sales = $this->make_sales();
+        $learner = $this->getDataGenerator()->create_user();
+        $visible = $this->make_role('tmvisible');
+        $protected = $this->make_role('tmhiddenprotect');
+        $course = $this->getDataGenerator()->create_course();
+        role_assign($visible, $learner->id, \context_system::instance()->id);
+        role_assign($protected, $learner->id, \context_course::instance($course->id)->id);
+        set_config('sales_adjustable_roleids', (string)$visible, 'local_tm_course');
+        set_config('sales_protected_roleids', (string)$protected, 'local_tm_course');
+
+        $systemroles = permissions_manager::get_user_system_roleids($learner->id);
+        $this->assertContains($visible, $systemroles);
+        $this->assertNotContains($protected, $systemroles);
+        $this->assertSame(
+            [],
+            permissions_manager::filter_sales_editable_userids($sales->id, [$learner->id])
+        );
+        $blocks = permissions_manager::sales_edit_blocks($sales->id, [$learner->id]);
+        $this->assertSame('protected', $blocks[$learner->id]['code']);
+        $this->assertContains('tmhiddenprotect', $blocks[$learner->id]['roles']);
+        $message = permissions_manager::sales_edit_block_message($blocks[$learner->id]);
+        $this->assertStringContainsString('tmhiddenprotect', $message);
+
+        $this->setUser($sales);
+        $this->assert_error('sales_role_protected_user', function() use ($learner, $visible) {
+            permissions_manager::save_system_roles_from_editor($learner->id, [$visible]);
+        });
+    }
+
     public function test_course_role_is_not_changed_when_system_roles_change(): void {
         $this->resetAfterTest();
         $sales = $this->make_sales();

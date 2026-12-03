@@ -115,6 +115,7 @@ if ($search_attempt) {
 
 $user_system_roles = [];
 $sales_editable_userids = [];
+$sales_block_messages = [];
 if (!empty($user_results)) {
     $role_userids = array_values(array_unique(array_map(static function(\stdClass $u): int {
         return (int)$u->id;
@@ -125,6 +126,9 @@ if (!empty($user_results)) {
             permissions_manager::filter_sales_editable_userids((int)$USER->id, $role_userids),
             true
         );
+        foreach (permissions_manager::sales_edit_blocks((int)$USER->id, $role_userids) as $blockedid => $block) {
+            $sales_block_messages[(int)$blockedid] = permissions_manager::sales_edit_block_message($block);
+        }
     }
 }
 
@@ -357,7 +361,13 @@ echo $OUTPUT->header();
             echo '<span class="tm-search-roles-text">' . s($roletext) . '</span>';
             echo '</span>';
         } else {
-            echo s($rolesdisplay);
+            $lockmessage = $sales_block_messages[(int)$ur->id] ?? '';
+            if ($lockmessage !== '') {
+                echo '<span class="tm-search-roles-locked" title="' . s($lockmessage) . '">'
+                    . s($rolesdisplay) . '</span>';
+            } else {
+                echo s($rolesdisplay);
+            }
         }
     ?></td>
     <td><?php echo !empty($ur->lastaccess) ? userdate((int)$ur->lastaccess, get_string('strftimedatetimeshort'))

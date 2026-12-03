@@ -3,6 +3,15 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.22] - 2026-12-03 - Sales role multi-select and protected-role hint
+
+### Fixed
+- The role editor keeps every checked role. Several roles in the administrator's list can be added or removed together, and the confirmation lists all of them. Roles outside that list, and course roles, stay as they are.
+- A sales user who cannot edit someone still sees that person's system roles. Hovering the text explains whether the block is the sales user, a site administrator, or a protected role. A protected role assigned only in a course does not appear in the system-role column.
+
+### Not changed
+- Grading-request update times already stored before 5.29.21 are left as they are. Reloading the queue or the next 10-minute sync does not rewrite `timemodified` when status and learner progress are unchanged.
+
 ## [5.29.21] - 2026-12-03 - Grading sync and sales system-role changes
 
 ### Added

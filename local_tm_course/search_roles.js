@@ -154,7 +154,7 @@
             var shortname = String(role.shortname || '').trim();
             var id = 'tm-search-role-' + data.userid + '-' + role.id;
 
-            var row = document.createElement('div');
+            var row = document.createElement('label');
             row.className = 'tm-search-roles-row';
 
             var namebox = document.createElement('div');
@@ -179,16 +179,12 @@
             checkbox.value = String(role.id);
             checkbox.checked = !!role.assigned;
             checkbox.setAttribute('aria-label', displayname);
+            checkbox.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+            });
 
             row.appendChild(namebox);
             row.appendChild(checkbox);
-            row.addEventListener('click', function(ev) {
-                if (ev.target === checkbox) {
-                    return;
-                }
-                ev.preventDefault();
-                checkbox.checked = !checkbox.checked;
-            });
             list.appendChild(row);
         });
         body.appendChild(list);

@@ -566,6 +566,7 @@ $string['sales_role_forbidden'] = '沒有調整系統角色的權限。';
 $string['sales_role_self'] = '不能調整自己的系統角色。';
 $string['sales_role_siteadmin'] = '不能調整網站管理員的系統角色。';
 $string['sales_role_protected_user'] = '這位使用者具有受保護角色，不能調整他的任何系統角色。';
+$string['sales_role_protected_detail'] = '這位使用者具有受保護角色：{$a}。系統角色欄只顯示網站層級的角色；課程或其他情境裡的受保護角色不會出現在欄位中，但仍然不能調整。';
 $string['sales_role_not_allowed'] = '包含未授權的系統角色，沒有變更任何角色。';
 $string['perm_rules_list']        = '自動授權規則';
 $string['perm_rule_type']         = '規則類型';

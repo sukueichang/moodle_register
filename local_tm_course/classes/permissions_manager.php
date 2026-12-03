@@ -573,20 +573,108 @@ class permissions_manager {
     }
 
     /**
+     * Why sales may not edit each user. Same rules as the save API.
+     *
+     * A protected role assignment in any context counts, including a course.
+     * The search column only lists system-context roles, so that course role is invisible there.
+     *
+     * @param int[] $userids
+     * @return array<int,array{code:string,roles:string[]}>
+     */
+    public static function sales_edit_blocks(int $actorid, array $userids): array {
+        global $DB;
+
+        $userids = array_values(array_unique(array_filter(array_map('intval', $userids), static function(int $id): bool {
+            return $id > 0;
+        })));
+        if ($userids === []) {
+            return [];
+        }
+
+        $hits = [];
+        $protected = self::get_configured_sales_protected_roleids();
+        if ($protected !== []) {
+            [$rinsql, $rparams] = $DB->get_in_or_equal($protected, SQL_PARAMS_NAMED, 'pr');
+            [$uinsql, $uparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid');
+            $rows = $DB->get_records_sql(
+                "SELECT ra.id, ra.userid, ra.roleid
+                   FROM {role_assignments} ra
+                  WHERE ra.roleid $rinsql
+                    AND ra.userid $uinsql",
+                $rparams + $uparams
+            );
+            foreach ($rows as $row) {
+                $hits[(int)$row->userid][] = (int)$row->roleid;
+            }
+        }
+
+        $rolenames = [];
+        $roleids = [];
+        foreach ($hits as $ids) {
+            foreach ($ids as $roleid) {
+                $roleids[$roleid] = $roleid;
+            }
+        }
+        if ($roleids !== []) {
+            $context = \context_system::instance();
+            $records = $DB->get_records_list('role', 'id', array_values($roleids));
+            $records = role_fix_names($records, $context, ROLENAME_ORIGINAL, false);
+            foreach ($records as $roleid => $role) {
+                $rolenames[(int)$roleid] = self::role_display_name($role, $context);
+            }
+        }
+
+        $result = [];
+        foreach ($userids as $userid) {
+            if ($actorid > 0 && $userid === $actorid) {
+                $result[$userid] = ['code' => 'self', 'roles' => []];
+                continue;
+            }
+            if (is_siteadmin($userid)) {
+                $result[$userid] = ['code' => 'siteadmin', 'roles' => []];
+                continue;
+            }
+            if (empty($hits[$userid])) {
+                continue;
+            }
+            $names = [];
+            foreach (array_values(array_unique($hits[$userid])) as $roleid) {
+                $names[] = $rolenames[$roleid] ?? ('#' . $roleid);
+            }
+            $names = array_values(array_unique($names));
+            sort($names, SORT_STRING);
+            $result[$userid] = ['code' => 'protected', 'roles' => $names];
+        }
+        return $result;
+    }
+
+    /**
+     * @param array{code:string,roles:string[]} $block
+     */
+    public static function sales_edit_block_message(array $block): string {
+        if (($block['code'] ?? '') === 'self') {
+            return get_string('sales_role_self', 'local_tm_course');
+        }
+        if (($block['code'] ?? '') === 'siteadmin') {
+            return get_string('sales_role_siteadmin', 'local_tm_course');
+        }
+        if (($block['code'] ?? '') === 'protected') {
+            $roles = $block['roles'] ?? [];
+            if ($roles === []) {
+                return get_string('sales_role_protected_user', 'local_tm_course');
+            }
+            return get_string('sales_role_protected_detail', 'local_tm_course', implode('、', $roles));
+        }
+        return '';
+    }
+
+    /**
      * Empty when this sales user may edit the target. Otherwise self, siteadmin, or protected.
      */
     public static function sales_role_edit_block_code(int $targetuserid): string {
         global $USER;
-        if ((int)$USER->id === $targetuserid) {
-            return 'self';
-        }
-        if (is_siteadmin($targetuserid)) {
-            return 'siteadmin';
-        }
-        if (self::user_has_sales_protected_role($targetuserid)) {
-            return 'protected';
-        }
-        return '';
+        $blocks = self::sales_edit_blocks((int)$USER->id, [$targetuserid]);
+        return $blocks[$targetuserid]['code'] ?? '';
     }
 
     /**
@@ -594,8 +682,6 @@ class permissions_manager {
      * @return int[]
      */
     public static function filter_sales_editable_userids(int $actorid, array $userids): array {
-        global $DB;
-
         $userids = array_values(array_unique(array_filter(array_map('intval', $userids), static function(int $id): bool {
             return $id > 0;
         })));
@@ -603,25 +689,12 @@ class permissions_manager {
             return [];
         }
 
-        $blocked = [];
-        $protected = self::get_configured_sales_protected_roleids();
-        if ($protected !== []) {
-            [$rinsql, $rparams] = $DB->get_in_or_equal($protected, SQL_PARAMS_NAMED, 'pr');
-            [$uinsql, $uparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid');
-            $params = $rparams + $uparams;
-            $blocked = array_map('intval', $DB->get_fieldset_sql(
-                "SELECT DISTINCT userid FROM {role_assignments} WHERE roleid $rinsql AND userid $uinsql",
-                $params
-            ));
-        }
-        $blocked = array_fill_keys($blocked, true);
-
+        $blocked = self::sales_edit_blocks($actorid, $userids);
         $out = [];
         foreach ($userids as $userid) {
-            if ($userid === $actorid || is_siteadmin($userid) || isset($blocked[$userid])) {
-                continue;
+            if (!isset($blocked[$userid])) {
+                $out[] = $userid;
             }
-            $out[] = $userid;
         }
         return $out;
     }
@@ -682,7 +755,7 @@ class permissions_manager {
      * @return array<string,mixed>
      */
     public static function editor_role_payload(int $targetuserid): array {
-        global $DB;
+        global $DB, $USER;
 
         if (!is_siteadmin() && !self::user_can_batch_enrol()) {
             throw new \moodle_exception('sales_role_forbidden', 'local_tm_course');
@@ -725,7 +798,8 @@ class permissions_manager {
             ];
         }
 
-        $block = self::sales_role_edit_block_code($targetuserid);
+        $blocks = self::sales_edit_blocks((int)$USER->id, [$targetuserid]);
+        $block = $blocks[$targetuserid]['code'] ?? '';
         $roles = [];
         if ($block === '') {
             $adjustable = array_fill_keys(self::get_effective_sales_adjustable_roleids(), true);
@@ -741,16 +815,11 @@ class permissions_manager {
                 ];
             }
         }
-        $lockstring = [
-            'self' => 'sales_role_self',
-            'siteadmin' => 'sales_role_siteadmin',
-            'protected' => 'sales_role_protected_user',
-        ];
         return $base + [
             'readonlyroles' => [],
             'roles' => $roles,
             'locked' => $block !== '',
-            'lockmessage' => isset($lockstring[$block]) ? get_string($lockstring[$block], 'local_tm_course') : '',
+            'lockmessage' => isset($blocks[$targetuserid]) ? self::sales_edit_block_message($blocks[$targetuserid]) : '',
             'requireconfirm' => true,
         ];
     }

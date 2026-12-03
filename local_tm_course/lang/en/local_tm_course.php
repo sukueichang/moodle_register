@@ -566,6 +566,7 @@ $string['sales_role_forbidden'] = 'You cannot change system roles.';
 $string['sales_role_self'] = 'You cannot change your own system roles.';
 $string['sales_role_siteadmin'] = 'You cannot change a site administrator\'s system roles.';
 $string['sales_role_protected_user'] = 'This user has a protected role. None of their system roles can be changed.';
+$string['sales_role_protected_detail'] = 'This user has a protected role: {$a}. The system-role column lists site-level roles only. A protected role in a course or another context is not shown there, and their system roles still cannot be changed.';
 $string['sales_role_not_allowed'] = 'The request includes a role you cannot change. No roles were changed.';
 $string['perm_rules_list']        = 'Auto-grant rules';
 $string['perm_rule_type']         = 'Rule type';

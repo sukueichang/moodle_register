@@ -2232,6 +2232,11 @@ function xmldb_local_tm_course_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120301, 'local', 'tm_course');
     }
 
+    if ($oldversion < 2026120302) {
+        // Role editor allows several checkboxes. No schema change and no historical time rewrite.
+        upgrade_plugin_savepoint(true, 2026120302, 'local', 'tm_course');
+    }
+
     return true;
 }
 
