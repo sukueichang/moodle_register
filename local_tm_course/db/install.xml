@@ -112,7 +112,21 @@
         <FIELD NAME="session_kind" TYPE="char" LENGTH="32" NOTNULL="true" DEFAULT="standard"
                COMMENT="standard | room_closed (classroom block, no enrolment)"/>
         <FIELD NAME="removed" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"
-               COMMENT="1=admin removed this session; row and enrolments are kept for review"/>
+               COMMENT="1=session removed from the calendar; row is kept"/>
+        <FIELD NAME="removedby" TYPE="int" LENGTH="10" NOTNULL="false"
+               COMMENT="User who cancelled the session. Empty when an administrator removal did not record an actor"/>
+        <FIELD NAME="removedat" TYPE="int" LENGTH="10" NOTNULL="false"
+               COMMENT="Unix time the requester cancelled the session. Empty for older administrator removals"/>
+        <FIELD NAME="removed_reason" TYPE="text" NOTNULL="false"
+               COMMENT="Reason entered by the requester. Empty when no reason was stored"/>
+        <FIELD NAME="cancel_tcms_pending" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"
+               COMMENT="1=TCMS mirror delete still needs a retry for this requester cancellation"/>
+        <FIELD NAME="cancel_resources_pending" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"
+               COMMENT="1=Moodle group or attendance cleanup still needs a retry"/>
+        <FIELD NAME="cancel_notified" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"
+               COMMENT="1=dedicated-class reviewers were already notified for this cancellation"/>
+        <FIELD NAME="cancel_cleanup_error" TYPE="text" NOTNULL="false"
+               COMMENT="Last TCMS or resource-cleanup error for a requester cancellation"/>
         <FIELD NAME="tcms_session_id" TYPE="char" LENGTH="64" NOTNULL="false"
                COMMENT="TCMS sessions.id mirror when synced"/>
         <FIELD NAME="tcms_sync_status" TYPE="char" LENGTH="16" NOTNULL="false"

@@ -468,9 +468,22 @@ class enrolment_manager {
      * @param  int    $userid
      * @param  string $institution   Institution from the enrolment confirmation form
      * @param  array  $diet          Diet survey data (optional)
+     * @param  int    $locktimeout   Seconds to wait for the session lock shared with requester cancel
      * @return int    Enrolment record id
      */
-    public static function enrol(int $sessionid, int $userid, string $institution = '', array $diet = []): int {
+    public static function enrol(int $sessionid, int $userid, string $institution = '', array $diet = [], int $locktimeout = 10): int {
+        $lock = session_manager::acquire_plugin_lock(session_manager::session_lock_name($sessionid), $locktimeout);
+        try {
+            return self::enrol_while_locked($sessionid, $userid, $institution, $diet);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Enrolment write. The caller holds the session lock shared with requester cancel.
+     */
+    private static function enrol_while_locked(int $sessionid, int $userid, string $institution = '', array $diet = []): int {
         global $DB, $USER;
 
         session_manager::assert_enrolment_writable($sessionid);
@@ -2307,6 +2320,7 @@ class enrolment_manager {
      * @param string $batchsubmitternote Optional remark stored on each created/updated enrolment row.
      * @param bool   $bypassprerequisite Only honoured when $actorid is a Moodle site admin
      *                                   ({@see is_siteadmin()}). Manage / sales roles never bypass.
+     * @param int    $locktimeout Seconds to wait for the session lock shared with requester cancel.
      * @return array{
      *   processed:int,
      *   capped:bool,
@@ -2318,6 +2332,43 @@ class enrolment_manager {
      * }
      */
     public static function batch_enrol_pending(
+        int $sessionid,
+        int $actorid,
+        array $entries,
+        bool $allowclosed = false,
+        string $batchsubmitternote = '',
+        bool $bypassprerequisite = false,
+        int $locktimeout = 10
+    ): array {
+        $lock = session_manager::acquire_plugin_lock(session_manager::session_lock_name($sessionid), $locktimeout);
+        try {
+            return self::batch_enrol_pending_while_locked(
+                $sessionid,
+                $actorid,
+                $entries,
+                $allowclosed,
+                $batchsubmitternote,
+                $bypassprerequisite
+            );
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Batch enrolment write. The caller holds the session lock shared with requester cancel.
+     *
+     * @return array{
+     *   processed:int,
+     *   capped:bool,
+     *   requested:int,
+     *   skipped:array<int,array{userid:int,reason:string,a?:mixed,message?:string}>,
+     *   enrolment_ids:int[],
+     *   prereq_bypassed:array<int,array{userid:int,email:string,name:string,missing:array}>,
+     *   siteadmin_auto_approved:int
+     * }
+     */
+    private static function batch_enrol_pending_while_locked(
         int $sessionid,
         int $actorid,
         array $entries,

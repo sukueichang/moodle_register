@@ -535,6 +535,36 @@ echo $OUTPUT->header();
     </div>
 </div>
 
+<div id="tm-dedicated-cancel-modal" class="tm-cancel-modal-backdrop" hidden>
+    <div class="tm-cancel-modal-panel" role="dialog" aria-modal="true" aria-labelledby="tm-dedicated-cancel-title">
+        <h4 id="tm-dedicated-cancel-title"><?php echo s(get_string('session_cancel_step1_title', 'local_tm_course')); ?></h4>
+        <p id="tm-dedicated-cancel-summary" class="mb-2"></p>
+        <div id="tm-dedicated-cancel-step1">
+            <label for="tm-dedicated-cancel-reason"><?php echo s(get_string('session_cancel_reason_label', 'local_tm_course')); ?></label>
+            <textarea id="tm-dedicated-cancel-reason" class="form-control" maxlength="1000" rows="3"></textarea>
+            <div class="d-flex gap-2 mt-3">
+                <button type="button" class="btn btn-tm-danger" id="tm-dedicated-cancel-next"><?php echo s(get_string('session_cancel_next', 'local_tm_course')); ?></button>
+                <button type="button" class="btn btn-secondary" id="tm-dedicated-cancel-close"><?php echo s(get_string('session_cancel_back', 'local_tm_course')); ?></button>
+            </div>
+        </div>
+        <div id="tm-dedicated-cancel-step2" hidden>
+            <p class="mb-1"><strong><?php echo s(get_string('session_cancel_reason_label', 'local_tm_course')); ?></strong></p>
+            <p id="tm-dedicated-cancel-reason-preview" class="mb-2"></p>
+            <p class="tm-alert tm-alert-warning"><?php echo s(get_string('session_cancel_irreversible', 'local_tm_course')); ?></p>
+            <form method="post" action="<?php echo s((new moodle_url('/local/tm_course/reservation/cancel_session.php'))->out(false)); ?>" id="tm-dedicated-cancel-form">
+                <input type="hidden" name="sesskey" value="<?php echo s(sesskey()); ?>">
+                <input type="hidden" name="sessionid" id="tm-dedicated-cancel-sessionid" value="">
+                <input type="hidden" name="cancel_reason" id="tm-dedicated-cancel-reason-field" value="">
+                <input type="hidden" name="returnto" value="<?php echo s((new moodle_url('/local/tm_course/index.php'))->out(false)); ?>">
+                <div class="d-flex gap-2 mt-3">
+                    <button type="submit" class="btn btn-tm-danger" id="tm-dedicated-cancel-submit"><?php echo s(get_string('session_cancel_submit', 'local_tm_course')); ?></button>
+                    <button type="button" class="btn btn-secondary" id="tm-dedicated-cancel-back"><?php echo s(get_string('session_cancel_back', 'local_tm_course')); ?></button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <form method="post" action="" id="tm-cancel-submit-form" style="display:none">
     <input type="hidden" name="enrol_action" value="cancel">
     <input type="hidden" name="cancel_enrolid" id="cancel_enrolid_hidden" value="0">
@@ -555,6 +585,10 @@ echo $OUTPUT->header();
     var sessionListGrid = document.getElementById('tm-session-list-grid');
     var sessionListEmptyMonth = document.getElementById('tm-session-list-empty-month');
     var isSales = <?php echo json_encode((bool)$can_batch_enrol); ?>;
+    var dedicatedCancelLabel = <?php echo json_encode(get_string('session_cancel_button', 'local_tm_course')); ?>;
+    var dedicatedCancelRequired = <?php echo json_encode(get_string('session_cancel_reason_required', 'local_tm_course')); ?>;
+    var dedicatedCancelStep1 = <?php echo json_encode(get_string('session_cancel_step1_title', 'local_tm_course')); ?>;
+    var dedicatedCancelStep2 = <?php echo json_encode(get_string('session_cancel_step2_title', 'local_tm_course')); ?>;
     var canViewRoster = <?php echo json_encode((bool)$can_view_session_roster); ?>;
     var rosterLabel = <?php echo json_encode(get_string('session_roster_button', 'local_tm_course')); ?>;
     var prereqUnmetBySession = <?php echo json_encode($prereq_unmet_by_session, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;
@@ -655,6 +689,75 @@ echo $OUTPUT->header();
         clearTooltipHideTimer();
         tooltip.hidden = true;
     }
+
+    function openDedicatedCancel(button) {
+        var modal = document.getElementById('tm-dedicated-cancel-modal');
+        var title = document.getElementById('tm-dedicated-cancel-title');
+        var summary = document.getElementById('tm-dedicated-cancel-summary');
+        var step1 = document.getElementById('tm-dedicated-cancel-step1');
+        var step2 = document.getElementById('tm-dedicated-cancel-step2');
+        var reason = document.getElementById('tm-dedicated-cancel-reason');
+        var preview = document.getElementById('tm-dedicated-cancel-reason-preview');
+        var sessionField = document.getElementById('tm-dedicated-cancel-sessionid');
+        var reasonField = document.getElementById('tm-dedicated-cancel-reason-field');
+        if (!modal || !sessionField || !reason) {
+            return;
+        }
+        hideTooltip();
+        sessionField.value = button.getAttribute('data-cancel-sid') || '';
+        summary.textContent = (button.getAttribute('data-cancel-name') || '') + '\n' + (button.getAttribute('data-cancel-when') || '');
+        reason.value = '';
+        preview.textContent = '';
+        reasonField.value = '';
+        title.textContent = dedicatedCancelStep1;
+        step1.hidden = false;
+        step2.hidden = true;
+        modal.hidden = false;
+        reason.focus();
+    }
+
+    (function bindDedicatedCancel() {
+        var modal = document.getElementById('tm-dedicated-cancel-modal');
+        var step1 = document.getElementById('tm-dedicated-cancel-step1');
+        var step2 = document.getElementById('tm-dedicated-cancel-step2');
+        var title = document.getElementById('tm-dedicated-cancel-title');
+        var reason = document.getElementById('tm-dedicated-cancel-reason');
+        var preview = document.getElementById('tm-dedicated-cancel-reason-preview');
+        var reasonField = document.getElementById('tm-dedicated-cancel-reason-field');
+        var form = document.getElementById('tm-dedicated-cancel-form');
+        var next = document.getElementById('tm-dedicated-cancel-next');
+        var closeBtn = document.getElementById('tm-dedicated-cancel-close');
+        var back = document.getElementById('tm-dedicated-cancel-back');
+        if (!modal || !next || !form) {
+            return;
+        }
+        closeBtn.addEventListener('click', function() {
+            modal.hidden = true;
+        });
+        back.addEventListener('click', function() {
+            step1.hidden = false;
+            step2.hidden = true;
+            title.textContent = dedicatedCancelStep1;
+        });
+        next.addEventListener('click', function() {
+            var text = reason.value.replace(/^\s+|\s+$/g, '');
+            if (!text) {
+                window.alert(dedicatedCancelRequired);
+                return;
+            }
+            reasonField.value = text;
+            preview.textContent = text;
+            title.textContent = dedicatedCancelStep2;
+            step1.hidden = true;
+            step2.hidden = false;
+        });
+        form.addEventListener('submit', function() {
+            var submitBtn = document.getElementById('tm-dedicated-cancel-submit');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+            }
+        });
+    })();
 
     function scheduleHideTooltip() {
         clearTooltipHideTimer();
@@ -763,6 +866,12 @@ echo $OUTPUT->header();
             scheduleHideTooltip();
         });
         tooltip.addEventListener('click', function(e) {
+            var cancelBtn = e.target && e.target.closest ? e.target.closest('.tm-fc-tooltip-cancel') : null;
+            if (cancelBtn) {
+                e.preventDefault();
+                openDedicatedCancel(cancelBtn);
+                return;
+            }
             var btn = e.target && e.target.closest ? e.target.closest('.tm-fc-tooltip-btn') : null;
             if (!btn) {
                 return;
@@ -1018,6 +1127,17 @@ echo $OUTPUT->header();
             var actionHtml = ext.isEnrollable
                 ? ('<a class="tm-fc-tooltip-btn" href="#" data-sid="' + sid + '" data-enrollable="' + enrollable + '">' + esc(<?php echo json_encode($calendar_action_enrol); ?>) + '</a>')
                 : '';
+            var startUnix = parseInt(ext.startUnix, 10) || 0;
+            var endUnix = parseInt(ext.endUnix, 10) || 0;
+            var whenLabel = '';
+            if (startUnix > 0 && window.tmCourseLocalTime && window.tmCourseLocalTime.formatTimeRange) {
+                whenLabel = window.tmCourseLocalTime.formatTimeRange(startUnix, endUnix > startUnix ? endUnix : startUnix);
+            }
+            var cancelHtml = ext.canRequesterCancel
+                ? ('<button type="button" class="btn btn-sm btn-outline-danger tm-fc-tooltip-cancel mt-2" data-cancel-sid="' + sid
+                    + '" data-cancel-name="' + esc(fullName) + '" data-cancel-when="' + esc(whenLabel) + '">'
+                    + esc(dedicatedCancelLabel) + '</button>')
+                : '';
             var ownDedicatedTip = (ext.ownDedicatedSession && ext.ownDedicatedSessionLabel)
                 ? '<div class="tm-fc-tooltip-line tm-fc-tooltip-own-dedicated">' + esc(ext.ownDedicatedSessionLabel) + '</div>'
                 : '';
@@ -1044,6 +1164,7 @@ echo $OUTPUT->header();
                 + seatsTip
                 + rosterHtml
                 + actionHtml
+                + cancelHtml
                 + attendanceHtml;
             showTooltip(info.el, html);
         },

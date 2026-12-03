@@ -3,6 +3,15 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.25] - 2026-12-03 - Requester can cancel an empty dedicated session
+
+### Added
+- The original dedicated-class requester can cancel one approved standard session that has not started and has no current learners. The tracking detail and the homepage calendar detail use the same check. A reason is required, and the canceller, time, and reason stay on the session row.
+- Cancelling the last remaining session of that application marks the application cancelled. A partial cancellation leaves the application approved. Reviewers are notified once. TCMS, group, and attendance cleanup run after the local save and can be retried without sending the notice again.
+
+### Not changed
+- Administrator session deletion, withdrawing a pending application, and cancelling one batch enrolment stay on their existing paths. Older administrator removals do not gain an invented actor or reason.
+
 ## [5.29.24] - 2026-12-03 - Sales role editor is single-select
 
 ### Changed

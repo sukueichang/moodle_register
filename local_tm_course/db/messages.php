@@ -13,6 +13,7 @@ $messageproviders = [
     'batch_enrol_completed' => [],
     'batch_account_created' => [],
     'reservation_submitted' => [],
+    'reservation_session_cancelled' => [],
     'grading_request' => [],
 ];
 

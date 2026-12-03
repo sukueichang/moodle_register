@@ -165,6 +165,63 @@ class tcms_sync_manager {
     }
 
     /**
+     * Delete the TCMS mirror and report whether it succeeded.
+     * A disabled sync, a room block, or a session that was never eligible is success with nothing to do.
+     * 404 is success. Other HTTP failures stay retryable.
+     * Removed sessions are still eligible when they would have synced before removal.
+     *
+     * @return array{ok:bool,skipped:bool,error:string}
+     */
+    public static function delete_remote_for_session_result(\stdClass $session): array {
+        if (session_manager::is_room_closed_session($session)) {
+            return ['ok' => true, 'skipped' => true, 'error' => ''];
+        }
+        if (!self::is_enabled()) {
+            return ['ok' => true, 'skipped' => true, 'error' => ''];
+        }
+        $probe = clone $session;
+        $probe->removed = 0;
+        $hastcms = trim((string) ($session->tcms_session_id ?? '')) !== '';
+        if (!$hastcms && !self::should_sync_session($probe)) {
+            return ['ok' => true, 'skipped' => true, 'error' => ''];
+        }
+
+        $base = self::api_base_url();
+        $token = self::api_token();
+        if ($base === '' || $token === '') {
+            return ['ok' => false, 'skipped' => false, 'error' => 'TCMS API URL or token not configured'];
+        }
+
+        $url = tcms_endpoint::session_item_url($base, (int) $session->id);
+        $response = self::http_request('DELETE', $url, $token, null);
+        $outcome = self::remote_delete_outcome($response);
+        if (!empty($outcome['ok'])) {
+            self::clear_sync_state((int) $session->id);
+            return ['ok' => true, 'skipped' => false, 'error' => ''];
+        }
+        return [
+            'ok' => false,
+            'skipped' => false,
+            'error' => (string) ($outcome['error'] ?? 'TCMS delete failed'),
+        ];
+    }
+
+    /**
+     * @param array{ok?:bool,error?:string} $response
+     * @return array{ok:bool,error:string}
+     */
+    public static function remote_delete_outcome(array $response): array {
+        if (!empty($response['ok']) || self::is_not_found_error($response)) {
+            return ['ok' => true, 'error' => ''];
+        }
+        $error = trim((string) ($response['error'] ?? ''));
+        if ($error === '') {
+            $error = 'TCMS delete failed';
+        }
+        return ['ok' => false, 'error' => $error];
+    }
+
+    /**
      * When outbound sync is turned off: remove all previously pushed mirrors from TCMS
      * (manual Sync button + reconcile), then clear local sync markers.
      *

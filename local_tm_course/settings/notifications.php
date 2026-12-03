@@ -40,6 +40,7 @@ $eventdescriptions = [
     'pending_overdue' => $str('notify_event_pending_overdue_desc', 'Scheduled reminder for pending enrolments that exceed the threshold.'),
     'reservation_result' => $str('notify_event_reservation_result_desc', 'Triggered when a dedicated class application is approved or rejected.'),
     'reservation_submitted' => $str('notify_event_reservation_submitted_desc', 'Triggered when a user formally submits a dedicated class application (step 3/3).'),
+    'reservation_session_cancelled' => $str('notify_event_reservation_session_cancelled_desc', 'Triggered when the original requester cancels one approved dedicated-class session.'),
     'batch_enrol_completed' => $str('notify_event_batch_enrol_completed_desc', 'Triggered when a user successfully submits a batch enrolment (pending records created).'),
     'batch_account_created' => $str('notify_event_batch_account_created_desc', 'Triggered when batch enrolment auto-creates a new Moodle account.'),
     'grading_submitted' => $str('notify_event_grading_submitted_desc', 'Triggered when sales submits a grading request.'),

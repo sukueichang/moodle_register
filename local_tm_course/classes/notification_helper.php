@@ -298,6 +298,86 @@ class notification_helper {
     }
 
     /**
+     * Tell dedicated-class reviewers that the requester cancelled one session.
+     * The person who cancelled is left out, including when they also have review access.
+     * Learners, instructors and the requester are not added.
+     */
+    public static function notify_dedicated_session_cancelled(int $sessionid): void {
+        global $DB;
+        $session = $DB->get_record('local_tm_course_sessions', ['id' => $sessionid], '*', IGNORE_MISSING);
+        if (!$session) {
+            return;
+        }
+        $actorid = (int) ($session->removedby ?? 0);
+        if ($actorid <= 0) {
+            return;
+        }
+        $actor = $DB->get_record('user', ['id' => $actorid], '*', IGNORE_MISSING);
+        $reservationid = (int) ($session->source_reservation_id ?? 0);
+        $reservation = $reservationid > 0
+            ? $DB->get_record('local_tm_course_reservation', ['id' => $reservationid], '*', IGNORE_MISSING)
+            : null;
+        $coursenames = [];
+        $courseids = [];
+        if ($reservation && !empty($reservation->courseids_json)) {
+            $decoded = json_decode((string) $reservation->courseids_json, true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $courseid) {
+                    $courseid = (int) $courseid;
+                    if ($courseid > 0) {
+                        $courseids[] = $courseid;
+                    }
+                }
+            }
+        }
+        if (!$courseids && $reservation && (int) $reservation->courseid > 0) {
+            $courseids[] = (int) $reservation->courseid;
+        }
+        if (!$courseids && (int) ($session->courseid ?? 0) > 0) {
+            $courseids[] = (int) $session->courseid;
+        }
+        $courseids = array_values(array_unique($courseids));
+        if ($courseids) {
+            list($insql, $params) = $DB->get_in_or_equal($courseids, SQL_PARAMS_NAMED);
+            $courses = $DB->get_records_select('course', "id $insql", $params, '', 'id, fullname');
+            foreach ($courseids as $courseid) {
+                if (!empty($courses[$courseid])) {
+                    $coursenames[] = format_string((string) $courses[$courseid]->fullname);
+                }
+            }
+        }
+        $reservationlabel = $coursenames ? implode(' / ', $coursenames) : '';
+        if ($reservationid > 0) {
+            $reservationlabel = $reservationlabel === ''
+                ? ('#' . $reservationid)
+                : ('#' . $reservationid . ' ' . $reservationlabel);
+        }
+        $when = (int) ($session->removedat ?? 0);
+        if ($when <= 0) {
+            $when = time();
+        }
+        $tokens = [
+            'reservation' => $reservationlabel,
+            'session' => (string) ($session->name ?? ''),
+            'start' => userdate((int) $session->starttime, get_string('strftimedatetimeshort')),
+            'end' => userdate((int) $session->endtime, get_string('strftimedatetimeshort')),
+            'canceller' => $actor ? fullname($actor) : '',
+            'cancelled_at' => userdate($when, get_string('strftimedatetimeshort')),
+            'reason' => trim((string) ($session->removed_reason ?? '')),
+        ];
+        $settings = self::get_event_target_settings('reservation_session_cancelled');
+        $recipientids = [];
+        if (in_array(self::TARGET_APPROVER, $settings['targets'], true)) {
+            $recipientids = array_merge($recipientids, self::collect_approver_ids());
+        }
+        $recipientids = array_merge($recipientids, self::collect_role_user_ids($settings['roleids']));
+        $recipientids = array_values(array_diff(self::normalise_user_ids($recipientids), [$actorid]));
+        foreach ($recipientids as $userid) {
+            self::send_event_message($userid, 'reservation_session_cancelled', 'reservation_session_cancelled', $tokens);
+        }
+    }
+
+    /**
      * Daily reminder: count pending enrolments older than configured threshold and notify approvers.
      */
     public static function notify_pending_overdue_to_admins(): void {
@@ -917,6 +997,22 @@ class notification_helper {
                 'defaultsubject_en' => '[TM Course] Dedicated class application #{{reservationid}} — {{status}}',
                 'defaultbody_en' => "Dedicated class application #{{reservationid}}\nResult: {{status}}\nNote: {{reason}}",
             ],
+            'reservation_session_cancelled' => [
+                'label' => get_string('notify_event_reservation_session_cancelled', 'local_tm_course'),
+                'tokens' => [
+                    '{{reservation}}',
+                    '{{session}}',
+                    '{{start}}',
+                    '{{end}}',
+                    '{{canceller}}',
+                    '{{cancelled_at}}',
+                    '{{reason}}',
+                ],
+                'defaultsubject_zh_tw' => '【TM 課程】專班場次已取消：{{session}}',
+                'defaultbody_zh_tw' => "專班：{{reservation}}\n場次：{{session}}\n上課時間：{{start}} – {{end}}\n取消人員：{{canceller}}\n取消時間：{{cancelled_at}}\n取消原因：{{reason}}",
+                'defaultsubject_en' => '[TM Course] Dedicated class session cancelled: {{session}}',
+                'defaultbody_en' => "Dedicated class: {{reservation}}\nSession: {{session}}\nScheduled: {{start}} – {{end}}\nCancelled by: {{canceller}}\nCancelled at: {{cancelled_at}}\nReason: {{reason}}",
+            ],
             'reservation_submitted' => [
                 'label' => get_string('notify_event_reservation_submitted', 'local_tm_course'),
                 'tokens' => [
@@ -1035,6 +1131,11 @@ class notification_helper {
                 self::TARGET_APPROVER => $all[self::TARGET_APPROVER],
             ];
         }
+        if ($eventkey === 'reservation_session_cancelled') {
+            return [
+                self::TARGET_APPROVER => $all[self::TARGET_APPROVER],
+            ];
+        }
         unset($all[self::TARGET_ASSIGNEE]);
         return $all;
     }
@@ -1123,6 +1224,9 @@ class notification_helper {
         }
         if ($eventkey === 'reservation_submitted') {
             return [self::TARGET_APPROVER, self::TARGET_REQUESTER];
+        }
+        if ($eventkey === 'reservation_session_cancelled') {
+            return [self::TARGET_APPROVER];
         }
         if ($eventkey === 'cancelled') {
             return [self::TARGET_LEARNER, self::TARGET_APPROVER];
