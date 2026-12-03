@@ -463,7 +463,7 @@ echo $OUTPUT->header();
     <h3 class="tm-calendar-title">🗓 <?php echo get_string('calendar_title', 'local_tm_course'); ?> - <?php echo s($calendar_month_view_label); ?></h3>
     <div id="tm-calendar-error" class="tm-alert tm-alert-error" hidden></div>
     <div id="tm-month-calendar"></div>
-    <div id="tm-calendar-tooltip" class="tm-calendar-tooltip" hidden></div>
+    <div id="tm-calendar-tooltip" class="tm-calendar-tooltip tm-index-calendar-tooltip" hidden></div>
 </div>
 </div>
 
@@ -1134,7 +1134,7 @@ echo $OUTPUT->header();
                 whenLabel = window.tmCourseLocalTime.formatTimeRange(startUnix, endUnix > startUnix ? endUnix : startUnix);
             }
             var cancelHtml = ext.canRequesterCancel
-                ? ('<button type="button" class="btn btn-sm btn-outline-danger tm-fc-tooltip-cancel mt-2" data-cancel-sid="' + sid
+                ? ('<button type="button" class="tm-fc-tooltip-btn tm-fc-tooltip-cancel" data-cancel-sid="' + sid
                     + '" data-cancel-name="' + esc(fullName) + '" data-cancel-when="' + esc(whenLabel) + '">'
                     + esc(dedicatedCancelLabel) + '</button>')
                 : '';
@@ -1156,16 +1156,22 @@ echo $OUTPUT->header();
                     + ': ' + approvedCount + '</div>')
                 : ('<div class="tm-fc-tooltip-line ' + remainClass + '">' + esc(<?php echo json_encode($calendar_available_seats); ?>)
                     + ': ' + remainPersons + '</div>');
+            var actionRow = '';
+            if (rosterHtml || actionHtml || cancelHtml || attendanceHtml) {
+                actionRow = '<div class="tm-fc-tooltip-actions">'
+                    + rosterHtml
+                    + actionHtml
+                    + cancelHtml
+                    + attendanceHtml
+                    + '</div>';
+            }
             var html = ''
                 + '<div class="tm-fc-tooltip-head">' + esc(<?php echo json_encode($calendar_popover_title); ?>) + '</div>'
                 + '<div class="tm-fc-tooltip-title">' + esc(fullName) + '</div>'
                 + scheduleTip
                 + ownDedicatedTip
                 + seatsTip
-                + rosterHtml
-                + actionHtml
-                + cancelHtml
-                + attendanceHtml;
+                + actionRow;
             showTooltip(info.el, html);
         },
         eventMouseLeave: function(info) {

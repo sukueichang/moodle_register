@@ -3,6 +3,14 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.27] - 2026-12-03 - Calendar cancel button matches the roster button
+
+### Fixed
+- On the homepage calendar detail, Cancel session uses the same height, type size, weight, radius, and padding as View enrolment status. The two sit on one row with a gap, and Cancel stays red. Narrow screens wrap the row inside the tooltip.
+
+### Not changed
+- Cancellation rules, permissions, and the database are unchanged.
+
 ## [5.29.26] - 2026-12-03 - Cancel review: shared locks and one notice
 
 ### Fixed
