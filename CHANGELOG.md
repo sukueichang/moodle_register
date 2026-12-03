@@ -3,6 +3,37 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.24] - 2026-12-03 - Sales role editor is single-select
+
+### Changed
+- Sales can choose only one adjustable system role. Choosing another replaces the previous one, and "None" removes it. A save that names more than one role changes nothing. The site-administrator editor still allows several roles.
+
+## [5.29.23] - 2026-12-03 - Protected roles count only at site level
+
+### Changed
+- A protected role locks system-role editing only when that role is assigned at the site level. The same role in a course, category, or activity no longer hides the edit control or blocks a save. Those assignments are left unchanged.
+
+## [5.29.22] - 2026-12-03 - Sales role multi-select and protected-role hint
+
+### Fixed
+- The role editor keeps every checked role. Several roles in the administrator's list can be added or removed together, and the confirmation lists all of them. Roles outside that list, and course roles, stay as they are.
+- A sales user who cannot edit someone still sees that person's system roles. Hovering the text explains whether the block is the sales user, a site administrator, or a protected role. A protected role assigned only in a course does not appear in the system-role column.
+
+### Not changed
+- Grading-request update times already stored before 5.29.21 are left as they are. Reloading the queue or the next 10-minute sync does not rewrite `timemodified` when status and learner progress are unchanged.
+
+## [5.29.21] - 2026-12-03 - Grading sync and sales system-role changes
+
+### Added
+- Users who already have batch enrolment access can grant and remove the system roles an administrator lists on the existing permissions page. The list starts empty.
+- Site administrators, the signed-in sales user, and anyone holding a configured protected role stay read-only for sales. A role cannot be in both lists. Sales see only the roles they may change, confirm the additions and removals, and the plugin does not grant `moodle/role:assign`.
+- Role changes are system-context assignments only and are recorded by Moodle's own role logs. Course roles, batch enrolment, and the site-admin role editor are unchanged.
+
+### Fixed
+- The 10-minute grading sync still revisits open and completed requests. It no longer rewrites the request, learner rows, or `timemodified` when status and learner progress are unchanged, and it does not send a completion notice for that pass.
+- A real transition into completed still notifies and sets `timecompleted` to that transition, including a later completion after a new ungraded attempt reopens the request.
+- Deleting the activity on an already completed request records that the activity is gone without sending another completion notice or replacing `timecompleted`.
+
 ## [5.29.3] - 2026-10-21 - Site admin prereq bypass and auto-approve
 
 ### Changed

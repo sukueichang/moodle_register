@@ -2227,6 +2227,26 @@ function xmldb_local_tm_course_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026111601, 'local', 'tm_course');
     }
 
+    if ($oldversion < 2026120301) {
+        // Grading sync skips unchanged rows. No schema change and no historical time rewrite.
+        upgrade_plugin_savepoint(true, 2026120301, 'local', 'tm_course');
+    }
+
+    if ($oldversion < 2026120302) {
+        // Role editor allows several checkboxes. No schema change and no historical time rewrite.
+        upgrade_plugin_savepoint(true, 2026120302, 'local', 'tm_course');
+    }
+
+    if ($oldversion < 2026120303) {
+        // Protected roles count only at the system context. No schema change.
+        upgrade_plugin_savepoint(true, 2026120303, 'local', 'tm_course');
+    }
+
+    if ($oldversion < 2026120304) {
+        // Sales role editor accepts one adjustable role. No schema change.
+        upgrade_plugin_savepoint(true, 2026120304, 'local', 'tm_course');
+    }
+
     return true;
 }
 

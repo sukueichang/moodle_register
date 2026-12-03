@@ -822,6 +822,7 @@ body.tm-bento-modal-open {
     background: #fff;
     cursor: pointer;
     box-sizing: border-box;
+    font-weight: 400;
 }
 #tm-search-roles-modal .tm-search-roles-row:hover,
 .tm-cancel-modal-panel .tm-search-roles-row:hover {
@@ -830,6 +831,8 @@ body.tm-bento-modal-open {
 }
 #tm-search-roles-modal .tm-search-roles-row-name,
 .tm-cancel-modal-panel .tm-search-roles-row-name {
+    grid-column: 1;
+    grid-row: 1;
     min-width: 0;
     overflow: visible;
 }
@@ -854,14 +857,35 @@ body.tm-bento-modal-open {
     color: #475569 !important;
 }
 #tm-search-roles-modal .tm-search-roles-row-checkbox,
-.tm-cancel-modal-panel .tm-search-roles-row-checkbox {
+.tm-cancel-modal-panel .tm-search-roles-row-checkbox,
+#tm-search-roles-modal .tm-search-roles-row-radio,
+.tm-cancel-modal-panel .tm-search-roles-row-radio {
+    position: static !important;
+    display: inline-block !important;
+    grid-column: 2;
+    grid-row: 1;
     width: 1.35rem !important;
     height: 1.35rem !important;
     min-width: 1.35rem !important;
     margin: 0 !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    appearance: auto !important;
     cursor: pointer;
     accent-color: var(--tm-blue);
     flex-shrink: 0;
+}
+#tm-search-roles-modal .tm-search-roles-row-checkbox,
+.tm-cancel-modal-panel .tm-search-roles-row-checkbox {
+    -webkit-appearance: checkbox !important;
+}
+#tm-search-roles-modal .tm-search-roles-row-radio,
+.tm-cancel-modal-panel .tm-search-roles-row-radio {
+    -webkit-appearance: radio !important;
+    border-radius: 50%;
+}
+.tm-search-roles-locked {
+    cursor: help;
 }
 .tm-search-roles-readonly {
     background: #f8fafc;

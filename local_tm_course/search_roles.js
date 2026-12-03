@@ -14,6 +14,10 @@
     var activeCell = null;
     var activeUserid = 0;
     var loading = false;
+    var editorLocked = false;
+    var activeRequireConfirm = !!cfg.requireConfirm;
+    var loadedAssigned = {};
+    var loadedNames = {};
 
     function apiUrl(params) {
         var q = [];
@@ -44,11 +48,77 @@
         if (!open) {
             activeCell = null;
             activeUserid = 0;
+            editorLocked = false;
+            activeRequireConfirm = !!cfg.requireConfirm;
+            loadedAssigned = {};
+            loadedNames = {};
             body.innerHTML = '';
+            if (saveBtn) {
+                saveBtn.hidden = false;
+                saveBtn.disabled = false;
+            }
         }
     }
 
+    function rememberRoles(data) {
+        loadedAssigned = {};
+        loadedNames = {};
+        (data.roles || []).forEach(function(role) {
+            var id = String(role.id);
+            loadedNames[id] = String(role.name || role.shortname || id);
+            if (role.assigned) {
+                loadedAssigned[id] = true;
+            }
+        });
+    }
+
+    function selectedRoleInputs() {
+        return body.querySelectorAll('input[type="checkbox"]:checked, input[type="radio"]:checked');
+    }
+
+    function selectedRoleIds() {
+        var roleids = [];
+        selectedRoleInputs().forEach(function(el) {
+            if (el.value) {
+                roleids.push(String(el.value));
+            }
+        });
+        return roleids;
+    }
+
+    function changeSummary() {
+        var desired = {};
+        selectedRoleIds().forEach(function(id) {
+            desired[id] = true;
+        });
+        var adds = [];
+        var removes = [];
+        Object.keys(desired).forEach(function(id) {
+            if (!loadedAssigned[id]) {
+                adds.push(loadedNames[id] || id);
+            }
+        });
+        Object.keys(loadedAssigned).forEach(function(id) {
+            if (!desired[id]) {
+                removes.push(loadedNames[id] || id);
+            }
+        });
+        adds.sort();
+        removes.sort();
+        return {adds: adds, removes: removes};
+    }
+
+    function formatChangeList(names) {
+        if (!names.length) {
+            return cfg.str.confirmNone;
+        }
+        return '\n' + names.map(function(name) {
+            return '- ' + name;
+        }).join('\n');
+    }
+
     function renderCheckboxes(data) {
+        rememberRoles(data);
         var html = '';
         var hasReadonly = data.readonlyroles && data.readonlyroles.length;
         var hasEditable = data.roles && data.roles.length;
@@ -86,19 +156,32 @@
             }
         }
 
+        var single = !!data.singleselect;
+        var assignedCount = 0;
+        data.roles.forEach(function(role) {
+            if (role.assigned) {
+                assignedCount += 1;
+            }
+        });
+
         var title = document.createElement('p');
         title.className = 'tm-search-roles-editable-title';
         title.textContent = cfg.str.editableHeader;
         body.appendChild(title);
 
+        if (single && assignedCount > 1) {
+            var note = document.createElement('p');
+            note.className = 'small text-muted mb-2';
+            note.textContent = cfg.str.singleNote;
+            body.appendChild(note);
+        }
+
         var list = document.createElement('div');
         list.className = 'tm-search-roles-checklist';
-        data.roles.forEach(function(role) {
-            var displayname = String(role.name || role.shortname || '').trim();
-            var shortname = String(role.shortname || '').trim();
-            var id = 'tm-search-role-' + data.userid + '-' + role.id;
+        var groupName = 'tm-search-role-' + data.userid;
 
-            var row = document.createElement('div');
+        function appendChoice(choiceId, value, label, description, checked) {
+            var row = document.createElement('label');
             row.className = 'tm-search-roles-row';
 
             var namebox = document.createElement('div');
@@ -106,34 +189,56 @@
 
             var nameEl = document.createElement('div');
             nameEl.className = 'tm-search-roles-row-shortname';
-            nameEl.textContent = displayname;
+            nameEl.textContent = label;
             namebox.appendChild(nameEl);
 
-            if (shortname && shortname !== displayname) {
+            if (description) {
                 var descEl = document.createElement('div');
                 descEl.className = 'tm-search-roles-row-desc';
-                descEl.textContent = shortname;
+                descEl.textContent = description;
                 namebox.appendChild(descEl);
             }
 
-            var checkbox = document.createElement('input');
-            checkbox.type = 'checkbox';
-            checkbox.className = 'tm-search-roles-row-checkbox';
-            checkbox.id = id;
-            checkbox.value = String(role.id);
-            checkbox.checked = !!role.assigned;
-            checkbox.setAttribute('aria-label', displayname);
+            var input = document.createElement('input');
+            input.type = single ? 'radio' : 'checkbox';
+            input.className = single ? 'tm-search-roles-row-radio' : 'tm-search-roles-row-checkbox';
+            input.id = choiceId;
+            input.value = value;
+            input.checked = checked;
+            if (single) {
+                input.name = groupName;
+            }
+            input.setAttribute('aria-label', label);
+            input.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+            });
 
             row.appendChild(namebox);
-            row.appendChild(checkbox);
-            row.addEventListener('click', function(ev) {
-                if (ev.target === checkbox) {
-                    return;
-                }
-                ev.preventDefault();
-                checkbox.checked = !checkbox.checked;
-            });
+            row.appendChild(input);
             list.appendChild(row);
+        }
+
+        if (single) {
+            appendChoice(
+                groupName + '-none',
+                '',
+                cfg.str.noneOption,
+                '',
+                assignedCount === 0
+            );
+        }
+
+        data.roles.forEach(function(role) {
+            var displayname = String(role.name || role.shortname || '').trim();
+            var shortname = String(role.shortname || '').trim();
+            var checked = !!role.assigned && (!single || assignedCount === 1);
+            appendChoice(
+                groupName + '-' + role.id,
+                String(role.id),
+                displayname,
+                shortname && shortname !== displayname ? shortname : '',
+                checked
+            );
         });
         body.appendChild(list);
     }
@@ -171,6 +276,16 @@
                     throw new Error(data.error || 'load');
                 }
                 titleEl.textContent = cfg.str.modalTitle.replace('{$a}', data.fullname);
+                editorLocked = !!data.locked;
+                activeRequireConfirm = !!cfg.requireConfirm || !!data.requireconfirm;
+                rememberRoles(data);
+                if (editorLocked) {
+                    body.innerHTML = '<p class="text-muted mb-0">' + escapeHtml(data.lockmessage || cfg.str.locked) + '</p>';
+                    saveBtn.hidden = true;
+                    saveBtn.disabled = true;
+                    return;
+                }
+                saveBtn.hidden = false;
                 renderCheckboxes(data);
                 saveBtn.disabled = false;
             })
@@ -183,14 +298,28 @@
     }
 
     function saveRoles() {
-        if (!activeUserid || !activeCell || loading) {
+        if (!activeUserid || !activeCell || loading || editorLocked) {
             return;
         }
-        var checked = body.querySelectorAll('input[type="checkbox"]:checked');
-        var roleids = [];
-        checked.forEach(function(el) {
-            roleids.push(el.value);
-        });
+        var roleInputs = selectedRoleInputs();
+        if (activeRequireConfirm && body.querySelector('input[type="radio"]') && !roleInputs.length) {
+            window.alert(cfg.str.pickOne);
+            return;
+        }
+        var summary = changeSummary();
+        if (activeRequireConfirm) {
+            if (!summary.adds.length && !summary.removes.length) {
+                window.alert(cfg.str.confirmNoChange);
+                return;
+            }
+            var message = cfg.str.confirmIntro + '\n'
+                + cfg.str.confirmAdd + ' ' + formatChangeList(summary.adds) + '\n'
+                + cfg.str.confirmRemove + ' ' + formatChangeList(summary.removes);
+            if (!window.confirm(message)) {
+                return;
+            }
+        }
+        var roleids = selectedRoleIds();
         var form = new FormData();
         form.append('action', 'save');
         form.append('userid', String(activeUserid));

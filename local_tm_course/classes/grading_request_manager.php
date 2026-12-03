@@ -814,6 +814,116 @@ class grading_request_manager {
     }
 
     /**
+     * Decide whether a sync changes stored grading state.
+     *
+     * Item status arrays are parallel and ordered. When the activity is gone,
+     * proposed statuses are ignored and every row becomes missing.
+     * Rejected and cancelled requests, and completed requests already marked
+     * activity-gone, are left untouched.
+     *
+     * @param int[] $currentitemstatuses
+     * @param int[] $proposeditemstatuses
+     * @return array{status:int,activitygone:int,itemstatuses:int[],write:bool,notifycompleted:bool,settimecompleted:bool}
+     */
+    public static function sync_decision(
+        int $status,
+        int $activitygone,
+        bool $activityexists,
+        array $currentitemstatuses,
+        array $proposeditemstatuses,
+        int $assigneeid
+    ): array {
+        $currentitemstatuses = array_values(array_map('intval', $currentitemstatuses));
+        $noop = [
+            'status' => $status,
+            'activitygone' => $activitygone,
+            'itemstatuses' => $currentitemstatuses,
+            'write' => false,
+            'notifycompleted' => false,
+            'settimecompleted' => false,
+        ];
+        $terminal = in_array($status, [self::STATUS_REJECTED, self::STATUS_CANCELLED, self::STATUS_COMPLETED], true);
+        if ($terminal && $activitygone === 1) {
+            return $noop;
+        }
+        if (in_array($status, [self::STATUS_REJECTED, self::STATUS_CANCELLED], true)) {
+            return $noop;
+        }
+
+        if (!$activityexists) {
+            $targetitems = array_fill(0, count($currentitemstatuses), self::ITEM_MISSING);
+            $wascomplete = ($status === self::STATUS_COMPLETED);
+            $changed = $status !== self::STATUS_COMPLETED
+                || $activitygone !== 1
+                || $currentitemstatuses !== $targetitems;
+            return [
+                'status' => self::STATUS_COMPLETED,
+                'activitygone' => 1,
+                'itemstatuses' => $targetitems,
+                'write' => $changed,
+                'notifycompleted' => $changed && !$wascomplete,
+                'settimecompleted' => !$wascomplete,
+            ];
+        }
+
+        $proposeditemstatuses = array_values(array_map('intval', $proposeditemstatuses));
+        if (count($proposeditemstatuses) !== count($currentitemstatuses)) {
+            $proposeditemstatuses = array_pad(
+                array_slice($proposeditemstatuses, 0, count($currentitemstatuses)),
+                count($currentitemstatuses),
+                self::ITEM_PENDING
+            );
+        }
+        $graded = 0;
+        $missing = 0;
+        $pending = 0;
+        foreach ($proposeditemstatuses as $itemstatus) {
+            if ($itemstatus === self::ITEM_GRADED) {
+                $graded++;
+            } else if ($itemstatus === self::ITEM_MISSING) {
+                $missing++;
+            } else {
+                $pending++;
+            }
+        }
+        $newstatus = self::rollup_request_status($assigneeid, $graded, $missing, $pending);
+        $changed = $status !== $newstatus
+            || $activitygone !== 0
+            || $currentitemstatuses !== $proposeditemstatuses;
+        $becamecomplete = ($newstatus === self::STATUS_COMPLETED && $status !== self::STATUS_COMPLETED);
+        return [
+            'status' => $newstatus,
+            'activitygone' => 0,
+            'itemstatuses' => $proposeditemstatuses,
+            'write' => $changed,
+            'notifycompleted' => $becamecomplete,
+            'settimecompleted' => $becamecomplete,
+        ];
+    }
+
+    /**
+     * Request status from learner-row counts. Same rules as the historical sync.
+     */
+    public static function rollup_request_status(int $assigneeid, int $graded, int $missing, int $pending): int {
+        if ($pending === 0) {
+            return self::STATUS_COMPLETED;
+        }
+        if ($graded > 0 || $missing > 0) {
+            if ($assigneeid <= 0 && $graded === 0) {
+                return self::STATUS_PENDING;
+            }
+            if ($assigneeid > 0 && $graded === 0 && $missing === 0) {
+                return self::STATUS_ASSIGNED;
+            }
+            return self::STATUS_IN_PROGRESS;
+        }
+        if ($assigneeid > 0) {
+            return self::STATUS_ASSIGNED;
+        }
+        return self::STATUS_PENDING;
+    }
+
+    /**
      * Refresh item statuses from Moodle. Returns true if the request became completed.
      */
     public static function sync_request(int $requestid): bool {
@@ -830,85 +940,70 @@ class grading_request_manager {
             return false;
         }
 
-        $now = time();
-        $activity = self::get_activity((int)$req->cmid);
-        if (!$activity || !$activity['exists']) {
-            $DB->set_field('local_tm_course_grreq', 'activitygone', 1, ['id' => $requestid]);
-            $DB->set_field('local_tm_course_gritem', 'itemstatus', self::ITEM_MISSING, ['requestid' => $requestid]);
-            $DB->set_field('local_tm_course_grreq', 'status', self::STATUS_COMPLETED, ['id' => $requestid]);
-            $DB->set_field('local_tm_course_grreq', 'timecompleted', $now, ['id' => $requestid]);
-            $DB->set_field('local_tm_course_grreq', 'timemodified', $now, ['id' => $requestid]);
-            try {
-                notification_helper::notify_grading_completed($requestid);
-            } catch (\Throwable $e) {
-                debugging('TM grading notify completed failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
-            }
-            return true;
-        }
-
         $items = self::get_items($requestid);
-        $graded = 0;
-        $missing = 0;
-        $pending = 0;
+        $current = [];
+        $proposed = [];
+        $activity = self::get_activity((int)$req->cmid);
+        $activityexists = (bool)($activity && $activity['exists']);
         foreach ($items as $item) {
+            $current[] = (int)$item->itemstatus;
+            if (!$activityexists) {
+                $proposed[] = self::ITEM_MISSING;
+                continue;
+            }
             $user = $DB->get_record('user', ['id' => (int)$item->userid, 'deleted' => 0], 'id', IGNORE_MISSING);
             $sub = $user ? self::latest_submission((int)$req->cmid, (int)$item->userid) : null;
             $grade = $user
                 ? self::submission_grade((int)$req->cmid, (int)$item->userid)
                 : ['has' => false];
-            $newstatus = self::ITEM_PENDING;
             if (!$user || !$sub) {
-                $newstatus = self::ITEM_MISSING;
-                $missing++;
+                $proposed[] = self::ITEM_MISSING;
             } else if (!empty($grade['has'])) {
-                $newstatus = self::ITEM_GRADED;
-                $graded++;
+                $proposed[] = self::ITEM_GRADED;
             } else {
-                $pending++;
-            }
-            if ((int)$item->itemstatus !== $newstatus) {
-                $DB->set_field('local_tm_course_gritem', 'itemstatus', $newstatus, ['id' => (int)$item->id]);
-                $DB->set_field('local_tm_course_gritem', 'timemodified', $now, ['id' => (int)$item->id]);
+                $proposed[] = self::ITEM_PENDING;
             }
         }
 
-        $wascomplete = ((int)$req->status === self::STATUS_COMPLETED);
-        $newreqstatus = (int)$req->status;
-        if ($pending === 0) {
-            $newreqstatus = self::STATUS_COMPLETED;
-        } else if ($graded > 0 || $missing > 0) {
-            $newreqstatus = ((int)$req->assigneeid > 0) ? self::STATUS_IN_PROGRESS : self::STATUS_IN_PROGRESS;
-            if ((int)$req->assigneeid <= 0 && $graded === 0) {
-                $newreqstatus = self::STATUS_PENDING;
-            } else if ((int)$req->assigneeid > 0 && $graded === 0 && $missing === 0) {
-                $newreqstatus = self::STATUS_ASSIGNED;
-            }
-        } else if ((int)$req->assigneeid > 0) {
-            $newreqstatus = self::STATUS_ASSIGNED;
-        } else {
-            $newreqstatus = self::STATUS_PENDING;
+        $decision = self::sync_decision(
+            (int)$req->status,
+            (int)$req->activitygone,
+            $activityexists,
+            $current,
+            $proposed,
+            (int)$req->assigneeid
+        );
+        if (!$decision['write']) {
+            return false;
         }
 
-        $update = [
-            'status' => $newreqstatus,
-            'timemodified' => $now,
-            'activitygone' => 0,
-        ];
-        if ($newreqstatus === self::STATUS_COMPLETED && !$wascomplete) {
-            $update['timecompleted'] = $now;
+        $now = time();
+        foreach ($items as $index => $item) {
+            $target = (int)$decision['itemstatuses'][$index];
+            if ((int)$item->itemstatus === $target) {
+                continue;
+            }
+            $DB->set_field('local_tm_course_gritem', 'itemstatus', $target, ['id' => (int)$item->id]);
+            $DB->set_field('local_tm_course_gritem', 'timemodified', $now, ['id' => (int)$item->id]);
         }
-        foreach ($update as $field => $val) {
-            $DB->set_field('local_tm_course_grreq', $field, $val, ['id' => $requestid]);
+        if ((int)$req->status !== (int)$decision['status']) {
+            $DB->set_field('local_tm_course_grreq', 'status', (int)$decision['status'], ['id' => $requestid]);
         }
-        if ($newreqstatus === self::STATUS_COMPLETED && !$wascomplete) {
+        if ((int)$req->activitygone !== (int)$decision['activitygone']) {
+            $DB->set_field('local_tm_course_grreq', 'activitygone', (int)$decision['activitygone'], ['id' => $requestid]);
+        }
+        $DB->set_field('local_tm_course_grreq', 'timemodified', $now, ['id' => $requestid]);
+        if ($decision['settimecompleted']) {
+            $DB->set_field('local_tm_course_grreq', 'timecompleted', $now, ['id' => $requestid]);
+        }
+        if ($decision['notifycompleted']) {
             try {
                 notification_helper::notify_grading_completed($requestid);
             } catch (\Throwable $e) {
                 debugging('TM grading notify completed failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
             }
-            return true;
         }
-        return false;
+        return (bool)$decision['notifycompleted'];
     }
 
     public static function sync_open_requests(): int {

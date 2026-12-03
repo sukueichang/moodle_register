@@ -45,7 +45,9 @@ if (!$cansearchrecords) {
     throw new required_capability_exception($ctx, 'local/tm_course:manage', 'nopermissions', '');
 }
 $can_viewall = true;
-$can_edit_system_roles = is_siteadmin();
+$can_admin_edit_roles = is_siteadmin();
+$can_sales_edit_roles = !$can_admin_edit_roles && permissions_manager::user_can_batch_enrol($USER);
+$can_edit_system_roles = $can_admin_edit_roles || $can_sales_edit_roles;
 
 $results = [];
 $search_attempt = ($uf !== '' || $ul !== '' || $ui !== '' || $ue !== '');
@@ -112,11 +114,22 @@ if ($search_attempt) {
 }
 
 $user_system_roles = [];
+$sales_editable_userids = [];
+$sales_block_messages = [];
 if (!empty($user_results)) {
     $role_userids = array_values(array_unique(array_map(static function(\stdClass $u): int {
         return (int)$u->id;
     }, $user_results)));
     $user_system_roles = permissions_manager::get_users_system_role_shortnames($role_userids);
+    if ($can_sales_edit_roles) {
+        $sales_editable_userids = array_fill_keys(
+            permissions_manager::filter_sales_editable_userids((int)$USER->id, $role_userids),
+            true
+        );
+        foreach (permissions_manager::sales_edit_blocks((int)$USER->id, $role_userids) as $blockedid => $block) {
+            $sales_block_messages[(int)$blockedid] = permissions_manager::sales_edit_block_message($block);
+        }
+    }
 }
 
 $cert_user_names = [];
@@ -338,7 +351,8 @@ echo $OUTPUT->header();
     <td><?php echo s($ur->username); ?></td>
     <td><?php
         $rolesdisplay = $user_system_roles[(int)$ur->id] ?? '';
-        if ($can_edit_system_roles) {
+        $cell_editable = $can_admin_edit_roles || isset($sales_editable_userids[(int)$ur->id]);
+        if ($cell_editable) {
             $roletext = $rolesdisplay !== '' ? $rolesdisplay : get_string('search_roles_empty', 'local_tm_course');
             echo '<span class="tm-search-roles-cell" tabindex="0" role="button"'
                 . ' data-userid="' . (int)$ur->id . '"'
@@ -347,7 +361,13 @@ echo $OUTPUT->header();
             echo '<span class="tm-search-roles-text">' . s($roletext) . '</span>';
             echo '</span>';
         } else {
-            echo s($rolesdisplay);
+            $lockmessage = $sales_block_messages[(int)$ur->id] ?? '';
+            if ($lockmessage !== '') {
+                echo '<span class="tm-search-roles-locked" title="' . s($lockmessage) . '">'
+                    . s($rolesdisplay) . '</span>';
+            } else {
+                echo s($rolesdisplay);
+            }
         }
     ?></td>
     <td><?php echo !empty($ur->lastaccess) ? userdate((int)$ur->lastaccess, get_string('strftimedatetimeshort'))
@@ -480,7 +500,7 @@ echo $OUTPUT->header();
 
 </div></div>
 
-<?php if ($can_edit_system_roles && $search_attempt && !empty($user_results)): ?>
+<?php if ($search_attempt && !empty($user_results) && ($can_admin_edit_roles || $sales_editable_userids !== [])): ?>
 <div id="tm-search-roles-modal" class="tm-cancel-modal-backdrop" hidden>
     <div class="tm-cancel-modal-panel tm-mode-modal-panel" role="dialog" aria-modal="true" aria-labelledby="tm-search-roles-modal-title">
         <h4 id="tm-search-roles-modal-title"><?php echo get_string('search_roles_modal_title', 'local_tm_course'); ?></h4>
@@ -509,8 +529,20 @@ $searchroles_cfg = [
         'noRolesAvailable' => get_string('search_roles_no_options', 'local_tm_course'),
         'readonlyHeader' => get_string('search_roles_readonly_header', 'local_tm_course'),
         'readonlyNote' => get_string('search_roles_readonly_note', 'local_tm_course'),
-        'editableHeader' => get_string('search_roles_editable_header', 'local_tm_course'),
+        'editableHeader' => $can_sales_edit_roles
+            ? get_string('search_roles_sales_editable_header', 'local_tm_course')
+            : get_string('search_roles_editable_header', 'local_tm_course'),
+        'confirmIntro' => get_string('search_roles_confirm_intro', 'local_tm_course'),
+        'confirmAdd' => get_string('search_roles_confirm_add', 'local_tm_course'),
+        'confirmRemove' => get_string('search_roles_confirm_remove', 'local_tm_course'),
+        'confirmNone' => get_string('search_roles_confirm_none', 'local_tm_course'),
+        'confirmNoChange' => get_string('search_roles_confirm_no_change', 'local_tm_course'),
+        'pickOne' => get_string('search_roles_pick_one', 'local_tm_course'),
+        'noneOption' => get_string('search_roles_none_option', 'local_tm_course'),
+        'singleNote' => get_string('search_roles_single_note', 'local_tm_course'),
+        'locked' => get_string('search_roles_locked', 'local_tm_course'),
     ],
+    'requireConfirm' => $can_sales_edit_roles,
 ];
 $searchrolesjs_url = new moodle_url('/local/tm_course/search_roles.js', ['v' => $searchrolesjs_ver]);
 ?>
