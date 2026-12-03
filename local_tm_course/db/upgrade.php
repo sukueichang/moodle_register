@@ -2247,6 +2247,51 @@ function xmldb_local_tm_course_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120304, 'local', 'tm_course');
     }
 
+    if ($oldversion < 2026120305) {
+        $table = new xmldb_table('local_tm_course_sessions');
+
+        $field = new xmldb_field('removedby', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'removed');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('removedat', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'removedby');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('removed_reason', XMLDB_TYPE_TEXT, null, null, null, null, null, 'removedat');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('cancel_tcms_pending', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'removed_reason');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('cancel_resources_pending', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'cancel_tcms_pending');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('cancel_notified', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'cancel_resources_pending');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('cancel_cleanup_error', XMLDB_TYPE_TEXT, null, null, null, null, null, 'cancel_notified');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        upgrade_plugin_savepoint(true, 2026120305, 'local', 'tm_course');
+    }
+
+    if ($oldversion < 2026120306) {
+        // Requester-cancel review: shared enrolment locks and claim-before-notify. No schema change.
+        upgrade_plugin_savepoint(true, 2026120306, 'local', 'tm_course');
+    }
+
+    if ($oldversion < 2026120307) {
+        // Homepage calendar cancel button matches the roster button. No schema change.
+        upgrade_plugin_savepoint(true, 2026120307, 'local', 'tm_course');
+    }
+
     return true;
 }
 

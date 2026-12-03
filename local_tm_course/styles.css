@@ -1445,6 +1445,47 @@ body.tm-bento-modal-open {
     background: var(--tm-blue-dark);
     text-decoration: none;
 }
+.tm-index-calendar-tooltip .tm-fc-tooltip-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem;
+    margin-top: .55rem;
+}
+.tm-index-calendar-tooltip .tm-fc-tooltip-actions .tm-fc-tooltip-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    margin-top: 0;
+    padding: .35rem .7rem;
+    border: 0;
+    border-radius: 6px;
+    background: var(--tm-blue);
+    color: #fff;
+    font-family: inherit;
+    font-size: .78rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.tm-index-calendar-tooltip .tm-fc-tooltip-actions .tm-fc-tooltip-cancel {
+    background: var(--tm-danger);
+    color: #fff;
+}
+.tm-index-calendar-tooltip .tm-fc-tooltip-actions .tm-fc-tooltip-cancel:hover,
+.tm-index-calendar-tooltip .tm-fc-tooltip-actions .tm-fc-tooltip-cancel:focus {
+    background: #962d22;
+    color: #fff;
+}
+@media (max-width: 576px) {
+    .tm-index-calendar-tooltip {
+        max-width: calc(100vw - 16px);
+        min-width: 0;
+    }
+}
 
 /* ---- block_tm_dashboard: learning navigation (M6-aligned) ---- */
 .tm-dashboard-wrap {

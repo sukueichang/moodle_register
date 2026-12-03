@@ -11,11 +11,13 @@ require_once(__DIR__ . '/../classes/verification_manager.php');
 require_once(__DIR__ . '/../classes/enrolment_manager.php');
 require_once(__DIR__ . '/../classes/session_verification_manager.php');
 require_once(__DIR__ . '/../classes/reservation_application.php');
+require_once(__DIR__ . '/../classes/dedicated_session_cancel.php');
 
 use local_tm_course\permissions_manager;
 use local_tm_course\enrolment_manager;
 use local_tm_course\session_manager;
 use local_tm_course\session_verification_manager;
+use local_tm_course\dedicated_session_cancel;
 use local_tm_course\reservation_application;
 
 require_login();
@@ -461,9 +463,23 @@ if ($type === 'batch') {
     $createdsessions = $DB->get_records(
         'local_tm_course_sessions',
         ['source_reservation_id' => (int)$reservation->id],
-        'starttime ASC',
-        'id, name, starttime, endtime'
+        'starttime ASC'
     );
+    $createdlearnercounts = session_manager::current_learner_counts(array_map(function($s) {
+        return (int) $s->id;
+    }, $createdsessions));
+    $cancelactorids = [];
+    foreach ($createdsessions as $createdsession) {
+        $history = dedicated_session_cancel::history($createdsession);
+        if ($history['actorid'] > 0) {
+            $cancelactorids[$history['actorid']] = $history['actorid'];
+        }
+    }
+    $cancelactors = [];
+    if ($cancelactorids) {
+        list($actorinsql, $actorparams) = $DB->get_in_or_equal(array_values($cancelactorids), SQL_PARAMS_NAMED);
+        $cancelactors = $DB->get_records_select('user', "id $actorinsql", $actorparams);
+    }
     $questions = \local_tm_course\verification_manager::get_questions_for_courses($courseids, (string)$reservation->delivery_mode);
     $filelinks = \local_tm_course\verification_manager::get_reservation_file_links((int)$reservation->id);
     $progress = \local_tm_course\verification_manager::get_reservation_progress_summary((int)$reservation->id, $questions, $filelinks);
@@ -585,17 +601,124 @@ if ($type === 'batch') {
     } else {
         $endlabel = $str('label_end', 'End');
         echo html_writer::start_div('tm-table-responsive mb-2');
-        echo '<table class="tm-table"><thead><tr><th>#</th><th>' . s(get_string('session_name', 'local_tm_course')) . '</th><th>' . s(get_string('label_start', 'local_tm_course')) . '</th><th>' . s($endlabel) . '</th></tr></thead><tbody>';
+        echo '<table class="tm-table"><thead><tr><th>#</th><th>' . s(get_string('session_name', 'local_tm_course')) . '</th><th>' . s(get_string('label_start', 'local_tm_course')) . '</th><th>' . s($endlabel) . '</th>'
+            . '<th>' . s(get_string('label_status', 'local_tm_course')) . '</th>'
+            . '<th>' . s(get_string('session_cancel_actor', 'local_tm_course')) . '</th>'
+            . '<th>' . s(get_string('session_cancel_time', 'local_tm_course')) . '</th>'
+            . '<th>' . s(get_string('session_cancel_reason', 'local_tm_course')) . '</th>'
+            . '<th>' . s(get_string('sessions_actions', 'local_tm_course')) . '</th>'
+            . '</tr></thead><tbody>';
         foreach ($createdsessions as $s) {
+            $history = dedicated_session_cancel::history($s);
+            $statuscell = '—';
+            $actorcell = '—';
+            $timecell = '—';
+            $reasoncell = '—';
+            $actioncell = '';
+            if ($history['removed']) {
+                $statuscell = s(get_string('session_removed_label', 'local_tm_course'));
+                if ($history['actorid'] > 0 && !empty($cancelactors[$history['actorid']])) {
+                    $actorcell = s(fullname($cancelactors[$history['actorid']]));
+                }
+                if ($history['removedat'] > 0) {
+                    $timecell = s(userdate($history['removedat'], get_string('strftimedatetimeshort')));
+                }
+                if ($history['reason'] !== '') {
+                    $reasoncell = s($history['reason']);
+                }
+            }
+            $learnercount = (int) ($createdlearnercounts[(int) $s->id] ?? 0);
+            if (dedicated_session_cancel::can_cancel($s, $reservation, (int) $USER->id, $learnercount)) {
+                $whenlabel = userdate((int) $s->starttime, get_string('strftimedatetimeshort'))
+                    . ' – '
+                    . userdate((int) $s->endtime, get_string('strftimedatetimeshort'));
+                $actioncell = '<button type="button" class="btn btn-sm btn-outline-danger tm-dedicated-cancel-open"'
+                    . ' data-sessionid="' . (int) $s->id . '"'
+                    . ' data-sessionname="' . s((string) $s->name) . '"'
+                    . ' data-sessionwhen="' . s($whenlabel) . '">'
+                    . s(get_string('session_cancel_button', 'local_tm_course'))
+                    . '</button>';
+            }
             echo '<tr>'
                 . '<td>' . (int)$s->id . '</td>'
                 . '<td>' . s((string)$s->name) . '</td>'
                 . '<td>' . userdate((int)$s->starttime, get_string('strftimedatetimeshort')) . '</td>'
                 . '<td>' . userdate((int)$s->endtime, get_string('strftimedatetimeshort')) . '</td>'
+                . '<td>' . $statuscell . '</td>'
+                . '<td>' . $actorcell . '</td>'
+                . '<td>' . $timecell . '</td>'
+                . '<td>' . $reasoncell . '</td>'
+                . '<td>' . $actioncell . '</td>'
                 . '</tr>';
         }
         echo '</tbody></table>';
         echo html_writer::end_div();
+        $cancelreturn = (new moodle_url('/local/tm_course/reservation/tracking_detail.php', [
+            'type' => 'custom',
+            'id' => (int) $reservation->id,
+        ]))->out(false);
+        echo '<div id="tm-dedicated-cancel-modal" class="tm-cancel-modal-backdrop" hidden>'
+            . '<div class="tm-cancel-modal-panel" role="dialog" aria-modal="true" aria-labelledby="tm-dedicated-cancel-title">'
+            . '<h4 id="tm-dedicated-cancel-title">' . s(get_string('session_cancel_step1_title', 'local_tm_course')) . '</h4>'
+            . '<p id="tm-dedicated-cancel-summary" class="mb-2"></p>'
+            . '<div id="tm-dedicated-cancel-step1">'
+            . '<label for="tm-dedicated-cancel-reason">' . s(get_string('session_cancel_reason_label', 'local_tm_course')) . '</label>'
+            . '<textarea id="tm-dedicated-cancel-reason" class="form-control" maxlength="1000" rows="3" required></textarea>'
+            . '<div class="d-flex gap-2 mt-3">'
+            . '<button type="button" class="btn btn-tm-danger" id="tm-dedicated-cancel-next">' . s(get_string('session_cancel_next', 'local_tm_course')) . '</button>'
+            . '<button type="button" class="btn btn-secondary" id="tm-dedicated-cancel-close">' . s(get_string('session_cancel_back', 'local_tm_course')) . '</button>'
+            . '</div></div>'
+            . '<div id="tm-dedicated-cancel-step2" hidden>'
+            . '<p class="mb-1"><strong>' . s(get_string('session_cancel_reason_label', 'local_tm_course')) . '</strong></p>'
+            . '<p id="tm-dedicated-cancel-reason-preview" class="mb-2"></p>'
+            . '<p class="tm-alert tm-alert-warning">' . s(get_string('session_cancel_irreversible', 'local_tm_course')) . '</p>'
+            . '<form method="post" action="' . s((new moodle_url('/local/tm_course/reservation/cancel_session.php'))->out(false)) . '" id="tm-dedicated-cancel-form">'
+            . '<input type="hidden" name="sesskey" value="' . s(sesskey()) . '">'
+            . '<input type="hidden" name="sessionid" id="tm-dedicated-cancel-sessionid" value="">'
+            . '<input type="hidden" name="cancel_reason" id="tm-dedicated-cancel-reason-field" value="">'
+            . '<input type="hidden" name="returnto" value="' . s($cancelreturn) . '">'
+            . '<div class="d-flex gap-2 mt-3">'
+            . '<button type="submit" class="btn btn-tm-danger" id="tm-dedicated-cancel-submit">' . s(get_string('session_cancel_submit', 'local_tm_course')) . '</button>'
+            . '<button type="button" class="btn btn-secondary" id="tm-dedicated-cancel-back">' . s(get_string('session_cancel_back', 'local_tm_course')) . '</button>'
+            . '</div></form></div></div></div>';
+        $cancelreasonrequired = json_encode(get_string('session_cancel_reason_required', 'local_tm_course'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE);
+        $cancelstep1 = json_encode(get_string('session_cancel_step1_title', 'local_tm_course'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE);
+        $cancelstep2 = json_encode(get_string('session_cancel_step2_title', 'local_tm_course'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE);
+        echo '<script>(function(){'
+            . 'var modal=document.getElementById("tm-dedicated-cancel-modal");'
+            . 'if(!modal){return;}'
+            . 'var title=document.getElementById("tm-dedicated-cancel-title");'
+            . 'var summary=document.getElementById("tm-dedicated-cancel-summary");'
+            . 'var step1=document.getElementById("tm-dedicated-cancel-step1");'
+            . 'var step2=document.getElementById("tm-dedicated-cancel-step2");'
+            . 'var reason=document.getElementById("tm-dedicated-cancel-reason");'
+            . 'var preview=document.getElementById("tm-dedicated-cancel-reason-preview");'
+            . 'var sessionField=document.getElementById("tm-dedicated-cancel-sessionid");'
+            . 'var reasonField=document.getElementById("tm-dedicated-cancel-reason-field");'
+            . 'var form=document.getElementById("tm-dedicated-cancel-form");'
+            . 'var requiredText=' . $cancelreasonrequired . ';'
+            . 'var step1Title=' . $cancelstep1 . ';'
+            . 'var step2Title=' . $cancelstep2 . ';'
+            . 'function closeModal(){modal.hidden=true;}'
+            . 'function showStep(second){step1.hidden=!!second;step2.hidden=!second;title.textContent=second?step2Title:step1Title;}'
+            . 'document.querySelectorAll(".tm-dedicated-cancel-open").forEach(function(btn){'
+            . 'btn.addEventListener("click",function(){'
+            . 'sessionField.value=btn.getAttribute("data-sessionid")||"";'
+            . 'summary.textContent=(btn.getAttribute("data-sessionname")||"")+"\\n"+(btn.getAttribute("data-sessionwhen")||"");'
+            . 'reason.value="";preview.textContent="";reasonField.value="";showStep(false);modal.hidden=false;reason.focus();'
+            . '});});'
+            . 'document.getElementById("tm-dedicated-cancel-close").addEventListener("click",closeModal);'
+            . 'document.getElementById("tm-dedicated-cancel-next").addEventListener("click",function(){'
+            . 'var text=reason.value.replace(/^\\s+|\\s+$/g,"");'
+            . 'if(!text){window.alert(requiredText);return;}'
+            . 'reasonField.value=text;preview.textContent=text;showStep(true);'
+            . '});'
+            . 'document.getElementById("tm-dedicated-cancel-back").addEventListener("click",function(){showStep(false);});'
+            . 'form.addEventListener("submit",function(){'
+            . 'var submitBtn=document.getElementById("tm-dedicated-cancel-submit");'
+            . 'if(submitBtn){submitBtn.disabled=true;}'
+            . '});'
+            . '})();</script>';
     }
 
     echo html_writer::tag('h4', $str('reservation_tracking_verification_title', '課前資料檢核結果'), ['class' => 'mb-2 mt-3']);

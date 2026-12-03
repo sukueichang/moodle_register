@@ -35,6 +35,15 @@ $tasks = [
         'month' => '*',
     ],
     [
+        'classname' => 'local_tm_course\\task\\retry_dedicated_session_cancel',
+        'blocking' => 0,
+        'minute' => '*/15',
+        'hour' => '*',
+        'day' => '*',
+        'dayofweek' => '*',
+        'month' => '*',
+    ],
+    [
         'classname' => 'local_tm_course\\task\\close_incomplete_reservation_sessions',
         'blocking' => 0,
         'minute' => '*/30',

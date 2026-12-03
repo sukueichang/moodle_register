@@ -71,6 +71,91 @@ class session_manager {
     }
 
     /**
+     * Lock name shared by requester cancel and enrolment writes for one session.
+     */
+    public static function session_lock_name(int $sessionid): string {
+        return 'session' . $sessionid;
+    }
+
+    /**
+     * Lock name for one dedicated-class application.
+     * Cancel takes this before the session lock so two sessions of the same
+     * application cannot both miss the "every session is removed" update.
+     */
+    public static function reservation_lock_name(int $reservationid): string {
+        return 'reservation' . $reservationid;
+    }
+
+    /**
+     * @param int $timeout Seconds to wait. 0 does not wait.
+     * @return \core\lock\lock
+     * @throws \moodle_exception When the lock cannot be acquired.
+     */
+    public static function acquire_plugin_lock(string $resource, int $timeout = 10) {
+        $factory = \core\lock\lock_config::get_lock_factory('local_tm_course');
+        $lock = $factory->get_lock($resource, $timeout);
+        if (!$lock) {
+            throw new \moodle_exception('session_cancel_lock_timeout', 'local_tm_course');
+        }
+        return $lock;
+    }
+
+    /**
+     * Learners who still occupy the session.
+     * Pending, approved and waitlisted all count, including unnamed seat holds,
+     * prerequisite-absence holds and dedicated-class initial rows.
+     * Cancelled and rejected rows do not.
+     */
+    public static function count_current_learners(int $sessionid): int {
+        global $DB;
+        if ($sessionid <= 0) {
+            return 0;
+        }
+        return (int) $DB->count_records_select(
+            'local_tm_course_enrolments',
+            'sessionid = :sid AND status IN (:pending, :approved, :waitlisted)',
+            [
+                'sid' => $sessionid,
+                'pending' => self::ENROL_PENDING,
+                'approved' => self::ENROL_APPROVED,
+                'waitlisted' => self::ENROL_WAITLISTED,
+            ]
+        );
+    }
+
+    /**
+     * @param int[] $sessionids
+     * @return array<int,int> session id => current learner count
+     */
+    public static function current_learner_counts(array $sessionids): array {
+        global $DB;
+        $sessionids = array_values(array_unique(array_filter(array_map('intval', $sessionids))));
+        $counts = [];
+        foreach ($sessionids as $sessionid) {
+            $counts[$sessionid] = 0;
+        }
+        if (!$sessionids) {
+            return $counts;
+        }
+        list($insql, $params) = $DB->get_in_or_equal($sessionids, SQL_PARAMS_NAMED);
+        $params['pending'] = self::ENROL_PENDING;
+        $params['approved'] = self::ENROL_APPROVED;
+        $params['waitlisted'] = self::ENROL_WAITLISTED;
+        $rows = $DB->get_records_sql(
+            "SELECT sessionid AS id, COUNT(1) AS learnercount
+               FROM {local_tm_course_enrolments}
+              WHERE sessionid $insql
+                AND status IN (:pending, :approved, :waitlisted)
+           GROUP BY sessionid",
+            $params
+        );
+        foreach ($rows as $row) {
+            $counts[(int) $row->id] = (int) $row->learnercount;
+        }
+        return $counts;
+    }
+
+    /**
      * SQL fragment for sessions that are still on the operational calendar.
      *
      * @param string $alias table alias, or empty when the column is unqualified
@@ -158,6 +243,9 @@ class session_manager {
         $record->status             = isset($data['status']) ? (int)$data['status'] : self::STATUS_OPEN;
         $record->auto_close_exempt  = !empty($data['auto_close_exempt']) ? 1 : 0;
         $record->removed            = 0;
+        $record->cancel_tcms_pending = 0;
+        $record->cancel_resources_pending = 0;
+        $record->cancel_notified = 0;
         $record->timecreated        = time();
         $record->timemodified       = time();
         $record->createdby          = $USER->id;
@@ -475,6 +563,9 @@ class session_manager {
         $record->auto_close_exempt = 0;
         $record->session_kind = self::SESSION_KIND_ROOM_CLOSED;
         $record->removed = 0;
+        $record->cancel_tcms_pending = 0;
+        $record->cancel_resources_pending = 0;
+        $record->cancel_notified = 0;
         $record->timecreated = $now;
         $record->timemodified = $now;
         $record->createdby = (!empty($USER->id)) ? (int)$USER->id : 0;

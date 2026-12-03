@@ -468,9 +468,22 @@ class enrolment_manager {
      * @param  int    $userid
      * @param  string $institution   Institution from the enrolment confirmation form
      * @param  array  $diet          Diet survey data (optional)
+     * @param  int    $locktimeout   Seconds to wait for the session lock shared with requester cancel
      * @return int    Enrolment record id
      */
-    public static function enrol(int $sessionid, int $userid, string $institution = '', array $diet = []): int {
+    public static function enrol(int $sessionid, int $userid, string $institution = '', array $diet = [], int $locktimeout = 10): int {
+        $lock = session_manager::acquire_plugin_lock(session_manager::session_lock_name($sessionid), $locktimeout);
+        try {
+            return self::enrol_while_locked($sessionid, $userid, $institution, $diet);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Enrolment write. The caller holds the session lock shared with requester cancel.
+     */
+    private static function enrol_while_locked(int $sessionid, int $userid, string $institution = '', array $diet = []): int {
         global $DB, $USER;
 
         session_manager::assert_enrolment_writable($sessionid);
@@ -702,9 +715,41 @@ class enrolment_manager {
     }
 
     /**
+     * Run one enrolment write while holding the session lock shared with requester cancel.
+     * A missing session id runs the write without a lock so the original record check can throw.
+     *
+     * @param callable $fn
+     * @return mixed
+     */
+    private static function with_session_write_lock(int $sessionid, callable $fn, int $timeout = 10) {
+        if ($sessionid <= 0) {
+            return $fn();
+        }
+        $lock = session_manager::acquire_plugin_lock(session_manager::session_lock_name($sessionid), $timeout);
+        try {
+            return $fn();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
      * Approve a pending enrolment.
+     * Also the path that can turn a rejected or cancelled row back into an approved learner,
+     * so it uses the same session lock as requester cancel.
      */
     public static function approve(int $enrolid, ?int $deskno = null, ?int $actorid = null): void {
+        global $DB;
+        $sessionid = (int) $DB->get_field('local_tm_course_enrolments', 'sessionid', ['id' => $enrolid], MUST_EXIST);
+        self::with_session_write_lock($sessionid, function() use ($enrolid, $deskno, $actorid) {
+            self::approve_while_locked($enrolid, $deskno, $actorid);
+        });
+    }
+
+    /**
+     * Approve while the caller holds the session lock shared with requester cancel.
+     */
+    private static function approve_while_locked(int $enrolid, ?int $deskno = null, ?int $actorid = null): void {
         global $DB;
         $enrol = $DB->get_record('local_tm_course_enrolments', ['id' => $enrolid], '*', MUST_EXIST);
         session_manager::assert_enrolment_writable((int) $enrol->sessionid);
@@ -2307,6 +2352,7 @@ class enrolment_manager {
      * @param string $batchsubmitternote Optional remark stored on each created/updated enrolment row.
      * @param bool   $bypassprerequisite Only honoured when $actorid is a Moodle site admin
      *                                   ({@see is_siteadmin()}). Manage / sales roles never bypass.
+     * @param int    $locktimeout Seconds to wait for the session lock shared with requester cancel.
      * @return array{
      *   processed:int,
      *   capped:bool,
@@ -2318,6 +2364,43 @@ class enrolment_manager {
      * }
      */
     public static function batch_enrol_pending(
+        int $sessionid,
+        int $actorid,
+        array $entries,
+        bool $allowclosed = false,
+        string $batchsubmitternote = '',
+        bool $bypassprerequisite = false,
+        int $locktimeout = 10
+    ): array {
+        $lock = session_manager::acquire_plugin_lock(session_manager::session_lock_name($sessionid), $locktimeout);
+        try {
+            return self::batch_enrol_pending_while_locked(
+                $sessionid,
+                $actorid,
+                $entries,
+                $allowclosed,
+                $batchsubmitternote,
+                $bypassprerequisite
+            );
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Batch enrolment write. The caller holds the session lock shared with requester cancel.
+     *
+     * @return array{
+     *   processed:int,
+     *   capped:bool,
+     *   requested:int,
+     *   skipped:array<int,array{userid:int,reason:string,a?:mixed,message?:string}>,
+     *   enrolment_ids:int[],
+     *   prereq_bypassed:array<int,array{userid:int,email:string,name:string,missing:array}>,
+     *   siteadmin_auto_approved:int
+     * }
+     */
+    private static function batch_enrol_pending_while_locked(
         int $sessionid,
         int $actorid,
         array $entries,
@@ -2506,6 +2589,38 @@ class enrolment_manager {
         string $lastname = '',
         string $institution = ''
     ): array {
+        global $DB;
+        $sessionid = (int) $DB->get_field('local_tm_course_enrolments', 'sessionid', [
+            'id' => $enrolid,
+            'batch_submittedby' => $submitterid,
+        ]);
+        return self::with_session_write_lock($sessionid, function() use (
+            $enrolid, $submitterid, $email, $firstname, $lastname, $institution
+        ) {
+            return self::update_batch_placeholder_email_while_locked(
+                $enrolid,
+                $submitterid,
+                $email,
+                $firstname,
+                $lastname,
+                $institution
+            );
+        });
+    }
+
+    /**
+     * Link a real learner to a seat while the caller holds the session lock.
+     *
+     * @return array{linked:bool,found:bool,cleared:bool,created:bool,needprofile:bool}
+     */
+    private static function update_batch_placeholder_email_while_locked(
+        int $enrolid,
+        int $submitterid,
+        string $email,
+        string $firstname = '',
+        string $lastname = '',
+        string $institution = ''
+    ): array {
         global $DB, $CFG;
 
         $enrol = $DB->get_record('local_tm_course_enrolments', [
@@ -2657,6 +2772,20 @@ class enrolment_manager {
      * @param array $raw optional_param keys: placeholder_name, placeholder_institution, diet_choice, avoid_beef, avoid_seafood, meat_other, vegetarian_notes
      */
     public static function update_batch_placeholder_details(int $enrolid, int $submitterid, array $raw): void {
+        global $DB;
+        $sessionid = (int) $DB->get_field('local_tm_course_enrolments', 'sessionid', [
+            'id' => $enrolid,
+            'batch_submittedby' => $submitterid,
+        ]);
+        self::with_session_write_lock($sessionid, function() use ($enrolid, $submitterid, $raw) {
+            self::update_batch_placeholder_details_while_locked($enrolid, $submitterid, $raw);
+        });
+    }
+
+    /**
+     * Update seat display fields while the caller holds the session lock.
+     */
+    private static function update_batch_placeholder_details_while_locked(int $enrolid, int $submitterid, array $raw): void {
         global $DB;
 
         $enrol = $DB->get_record('local_tm_course_enrolments', [

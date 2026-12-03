@@ -8,7 +8,9 @@ define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../config.php');
 require_once(__DIR__ . '/classes/session_manager.php');
 require_once(__DIR__ . '/classes/permissions_manager.php');
+require_once(__DIR__ . '/classes/dedicated_session_cancel.php');
 
+use local_tm_course\dedicated_session_cancel;
 use local_tm_course\session_manager;
 use local_tm_course\permissions_manager;
 
@@ -72,11 +74,20 @@ foreach ($sessions as $s) {
 $reservationrequesters = [];
 if (!empty($reservationids)) {
     list($insql, $inparams) = $DB->get_in_or_equal(array_values($reservationids), SQL_PARAMS_NAMED);
-    $revrows = $DB->get_records_select('local_tm_course_reservation', "id $insql", $inparams, '', 'id, requesterid');
+    $revrows = $DB->get_records_select(
+        'local_tm_course_reservation',
+        "id $insql",
+        $inparams,
+        '',
+        'id, requesterid, status, archived'
+    );
     foreach ($revrows as $rev) {
-        $reservationrequesters[(int)$rev->id] = (int)$rev->requesterid;
+        $reservationrequesters[(int)$rev->id] = $rev;
     }
 }
+$learnercounts = session_manager::current_learner_counts(array_map(function($s) {
+    return (int) $s->id;
+}, $sessions));
 $userid = (int)$USER->id;
 
 $events = [];
@@ -156,8 +167,15 @@ foreach ($sessions as $s) {
     $fullcoursename = $coursenames[$courseid] ?? format_string($s->name);
 
     $srcresvid = (int)($s->source_reservation_id ?? 0);
-    $resrequester = $srcresvid > 0 ? ($reservationrequesters[$srcresvid] ?? 0) : 0;
+    $reservation = ($srcresvid > 0 && isset($reservationrequesters[$srcresvid])) ? $reservationrequesters[$srcresvid] : null;
+    $resrequester = $reservation ? (int) $reservation->requesterid : 0;
     $owndedicated = $srcresvid > 0 && $resrequester === $userid;
+    $canrequestercancel = dedicated_session_cancel::can_cancel(
+        $s,
+        $reservation,
+        $userid,
+        (int) ($learnercounts[(int) $s->id] ?? 0)
+    );
     $ownlabel = '';
     $ownbadge = '';
     if ($owndedicated) {
@@ -199,6 +217,9 @@ foreach ($sessions as $s) {
             'sourceReservationId' => $srcresvid > 0 ? $srcresvid : null,
             'ownDedicatedSessionLabel' => $ownlabel,
             'ownDedicatedBadge' => $ownbadge,
+            'canRequesterCancel' => $canrequestercancel,
+            'startUnix' => (int) $s->starttime,
+            'endUnix' => (int) $s->endtime,
         ],
     ];
 }
