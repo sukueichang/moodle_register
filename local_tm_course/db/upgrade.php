@@ -2282,6 +2282,11 @@ function xmldb_local_tm_course_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120305, 'local', 'tm_course');
     }
 
+    if ($oldversion < 2026120306) {
+        // Requester-cancel review: shared enrolment locks and claim-before-notify. No schema change.
+        upgrade_plugin_savepoint(true, 2026120306, 'local', 'tm_course');
+    }
+
     return true;
 }
 

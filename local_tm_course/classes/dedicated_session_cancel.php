@@ -235,8 +235,15 @@ class dedicated_session_cancel {
 
             $notified = (int) $DB->get_field('local_tm_course_sessions', 'cancel_notified', ['id' => $sessionid]);
             if ($notified === 0) {
-                notification_helper::notify_dedicated_session_cancelled($sessionid);
+                // Claim the notice before sending. A crash after this flag is stored
+                // cannot send a second copy. The send itself swallows a failed recipient.
                 $DB->set_field('local_tm_course_sessions', 'cancel_notified', 1, ['id' => $sessionid]);
+                try {
+                    notification_helper::notify_dedicated_session_cancelled($sessionid);
+                } catch (\Throwable $e) {
+                    $DB->set_field('local_tm_course_sessions', 'cancel_notified', 0, ['id' => $sessionid]);
+                    throw $e;
+                }
             }
         } finally {
             $lock->release();

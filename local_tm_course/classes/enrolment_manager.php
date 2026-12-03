@@ -715,9 +715,41 @@ class enrolment_manager {
     }
 
     /**
+     * Run one enrolment write while holding the session lock shared with requester cancel.
+     * A missing session id runs the write without a lock so the original record check can throw.
+     *
+     * @param callable $fn
+     * @return mixed
+     */
+    private static function with_session_write_lock(int $sessionid, callable $fn, int $timeout = 10) {
+        if ($sessionid <= 0) {
+            return $fn();
+        }
+        $lock = session_manager::acquire_plugin_lock(session_manager::session_lock_name($sessionid), $timeout);
+        try {
+            return $fn();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
      * Approve a pending enrolment.
+     * Also the path that can turn a rejected or cancelled row back into an approved learner,
+     * so it uses the same session lock as requester cancel.
      */
     public static function approve(int $enrolid, ?int $deskno = null, ?int $actorid = null): void {
+        global $DB;
+        $sessionid = (int) $DB->get_field('local_tm_course_enrolments', 'sessionid', ['id' => $enrolid], MUST_EXIST);
+        self::with_session_write_lock($sessionid, function() use ($enrolid, $deskno, $actorid) {
+            self::approve_while_locked($enrolid, $deskno, $actorid);
+        });
+    }
+
+    /**
+     * Approve while the caller holds the session lock shared with requester cancel.
+     */
+    private static function approve_while_locked(int $enrolid, ?int $deskno = null, ?int $actorid = null): void {
         global $DB;
         $enrol = $DB->get_record('local_tm_course_enrolments', ['id' => $enrolid], '*', MUST_EXIST);
         session_manager::assert_enrolment_writable((int) $enrol->sessionid);
@@ -2557,6 +2589,38 @@ class enrolment_manager {
         string $lastname = '',
         string $institution = ''
     ): array {
+        global $DB;
+        $sessionid = (int) $DB->get_field('local_tm_course_enrolments', 'sessionid', [
+            'id' => $enrolid,
+            'batch_submittedby' => $submitterid,
+        ]);
+        return self::with_session_write_lock($sessionid, function() use (
+            $enrolid, $submitterid, $email, $firstname, $lastname, $institution
+        ) {
+            return self::update_batch_placeholder_email_while_locked(
+                $enrolid,
+                $submitterid,
+                $email,
+                $firstname,
+                $lastname,
+                $institution
+            );
+        });
+    }
+
+    /**
+     * Link a real learner to a seat while the caller holds the session lock.
+     *
+     * @return array{linked:bool,found:bool,cleared:bool,created:bool,needprofile:bool}
+     */
+    private static function update_batch_placeholder_email_while_locked(
+        int $enrolid,
+        int $submitterid,
+        string $email,
+        string $firstname = '',
+        string $lastname = '',
+        string $institution = ''
+    ): array {
         global $DB, $CFG;
 
         $enrol = $DB->get_record('local_tm_course_enrolments', [
@@ -2708,6 +2772,20 @@ class enrolment_manager {
      * @param array $raw optional_param keys: placeholder_name, placeholder_institution, diet_choice, avoid_beef, avoid_seafood, meat_other, vegetarian_notes
      */
     public static function update_batch_placeholder_details(int $enrolid, int $submitterid, array $raw): void {
+        global $DB;
+        $sessionid = (int) $DB->get_field('local_tm_course_enrolments', 'sessionid', [
+            'id' => $enrolid,
+            'batch_submittedby' => $submitterid,
+        ]);
+        self::with_session_write_lock($sessionid, function() use ($enrolid, $submitterid, $raw) {
+            self::update_batch_placeholder_details_while_locked($enrolid, $submitterid, $raw);
+        });
+    }
+
+    /**
+     * Update seat display fields while the caller holds the session lock.
+     */
+    private static function update_batch_placeholder_details_while_locked(int $enrolid, int $submitterid, array $raw): void {
         global $DB;
 
         $enrol = $DB->get_record('local_tm_course_enrolments', [

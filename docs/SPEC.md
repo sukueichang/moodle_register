@@ -2633,4 +2633,6 @@ N 是兩種待審的和，而且只有具 `local/tm_course:approve` 的人會計
 | #9 | 清理與通知 | 本地交易提交後才刪 TCMS 對應場次、Moodle 群組與點名時段。失敗寫入 `cancel_cleanup_error`，並以 `cancel_tcms_pending`／`cancel_resources_pending` 交給 `retry_dedicated_session_cancel`。通知只發給具 `local/tm_course:approve` 的既有審核對象，排除操作者；`cancel_notified` 避免重試再寄一次。 |
 | #10 | 查閱 | 取消歷史留在既有追蹤明細。原始申請人與原本就能打開該頁的網站管理員可看。不另開紀錄頁。 |
 
-版本 **5.29.25**／`2026120305`。已安裝的站點由 upgrade 補上七個可空或帶預設值的欄位；新安裝走 `install.xml`。舊列的新整數欄位為 0，人員、時間與原因保持空白。
+版本 **5.29.25**／`2026120305` 新增上面七個欄位。已安裝的站點由 upgrade 補欄位；新安裝走 `install.xml`。舊列的新整數欄位為 0，人員、時間與原因保持空白。這個升級只做 `ADD COLUMN`，不改既有場次、專班申請或報名列。
+
+5.29.26／`2026120306` 沒有資料庫欄位。管理員核准、自主報名、批次報名與卡位連結都先取得該場次的鎖，取消才讀有效學員數。通知先把 `cancel_notified` 設為 1，再寄出；寄出前失敗會把標記改回 0。
