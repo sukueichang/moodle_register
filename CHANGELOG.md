@@ -3,6 +3,11 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.23] - 2026-12-03 - Protected roles count only at site level
+
+### Changed
+- A protected role locks system-role editing only when that role is assigned at the site level. The same role in a course, category, or activity no longer hides the edit control or blocks a save. Those assignments are left unchanged.
+
 ## [5.29.22] - 2026-12-03 - Sales role multi-select and protected-role hint
 
 ### Fixed

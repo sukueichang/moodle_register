@@ -569,14 +569,19 @@ class permissions_manager {
         }
         [$insql, $params] = $DB->get_in_or_equal($protected, SQL_PARAMS_NAMED, 'pr');
         $params['userid'] = $userid;
-        return $DB->record_exists_select('role_assignments', "userid = :userid AND roleid $insql", $params);
+        $params['sysctx'] = \context_system::instance()->id;
+        return $DB->record_exists_select(
+            'role_assignments',
+            "userid = :userid AND contextid = :sysctx AND roleid $insql",
+            $params
+        );
     }
 
     /**
      * Why sales may not edit each user. Same rules as the save API.
      *
-     * A protected role assignment in any context counts, including a course.
-     * The search column only lists system-context roles, so that course role is invisible there.
+     * Only a protected role assigned at the system context counts. A course,
+     * category, or activity assignment of that role does not lock the user.
      *
      * @param int[] $userids
      * @return array<int,array{code:string,roles:string[]}>
@@ -596,12 +601,15 @@ class permissions_manager {
         if ($protected !== []) {
             [$rinsql, $rparams] = $DB->get_in_or_equal($protected, SQL_PARAMS_NAMED, 'pr');
             [$uinsql, $uparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid');
+            $params = $rparams + $uparams;
+            $params['sysctx'] = \context_system::instance()->id;
             $rows = $DB->get_records_sql(
                 "SELECT ra.id, ra.userid, ra.roleid
                    FROM {role_assignments} ra
-                  WHERE ra.roleid $rinsql
+                  WHERE ra.contextid = :sysctx
+                    AND ra.roleid $rinsql
                     AND ra.userid $uinsql",
-                $rparams + $uparams
+                $params
             );
             foreach ($rows as $row) {
                 $hits[(int)$row->userid][] = (int)$row->roleid;

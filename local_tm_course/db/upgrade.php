@@ -2237,6 +2237,11 @@ function xmldb_local_tm_course_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120302, 'local', 'tm_course');
     }
 
+    if ($oldversion < 2026120303) {
+        // Protected roles count only at the system context. No schema change.
+        upgrade_plugin_savepoint(true, 2026120303, 'local', 'tm_course');
+    }
+
     return true;
 }
 

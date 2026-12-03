@@ -8,7 +8,7 @@
 
 /**
  * TM Course Management Plugin
- * Version: 5.29.22
+ * Version: 5.29.23
  * @package    local_tm_course
  * @copyright  2024 Techman Robot
  * @license    GNU GPL v3 or later
@@ -16,8 +16,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version   = 2026120302;   // 5.29.22 sales role multi-select and lock hint
-$plugin->release   = '5.29.22';
+$plugin->version   = 2026120303;   // 5.29.23 protected roles count only at site level
+$plugin->release   = '5.29.23';
 $plugin->requires  = 2020060900;   // Moodle 3.9+ (compatible with 3.10.x)
 $plugin->component = 'local_tm_course';
 $plugin->maturity  = MATURITY_BETA;

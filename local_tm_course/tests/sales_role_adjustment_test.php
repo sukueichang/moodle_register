@@ -163,23 +163,22 @@ class sales_role_adjustment_test extends \advanced_testcase {
         );
     }
 
-    public function test_protected_role_in_a_course_blocks_system_role_changes(): void {
+    public function test_protected_role_in_a_course_does_not_block_system_role_changes(): void {
         $this->resetAfterTest();
         $sales = $this->make_sales();
         $learner = $this->getDataGenerator()->create_user();
         $adjustable = $this->make_role('tmadjust');
         $protected = $this->make_role('tmprotect');
-        $course = $this->getDataGenerator()->create_course();
-        role_assign($protected, $learner->id, \context_course::instance($course->id)->id);
+        $coursecontext = \context_course::instance($this->getDataGenerator()->create_course()->id);
+        role_assign($protected, $learner->id, $coursecontext->id);
         set_config('sales_adjustable_roleids', (string)$adjustable, 'local_tm_course');
         set_config('sales_protected_roleids', (string)$protected, 'local_tm_course');
 
         $this->setUser($sales);
-        $this->assert_error('sales_role_protected_user', function() use ($learner, $adjustable) {
-            permissions_manager::save_system_roles_from_editor($learner->id, [$adjustable]);
-        });
-        $this->assertNotContains($adjustable, permissions_manager::get_user_system_roleids($learner->id));
-        $this->assertTrue($this->has_role_in_context($protected, $learner->id, \context_course::instance($course->id)->id));
+        permissions_manager::save_system_roles_from_editor($learner->id, [$adjustable]);
+        $this->assertContains($adjustable, permissions_manager::get_user_system_roleids($learner->id));
+        $this->assertTrue($this->has_role_in_context($protected, $learner->id, $coursecontext->id));
+        $this->assertFalse($this->has_role_in_context($adjustable, $learner->id, $coursecontext->id));
     }
 
     public function test_sales_can_add_and_remove_several_adjustable_roles_together(): void {
@@ -228,7 +227,7 @@ class sales_role_adjustment_test extends \advanced_testcase {
         $this->assertTrue($this->has_role_in_context($courserole, $learner->id, $coursecontext->id));
     }
 
-    public function test_course_protected_role_is_hidden_from_system_column_and_blocks_edit(): void {
+    public function test_course_protected_role_does_not_hide_the_edit_entry(): void {
         $this->resetAfterTest();
         $sales = $this->make_sales();
         $learner = $this->getDataGenerator()->create_user();
@@ -244,19 +243,16 @@ class sales_role_adjustment_test extends \advanced_testcase {
         $this->assertContains($visible, $systemroles);
         $this->assertNotContains($protected, $systemroles);
         $this->assertSame(
-            [],
+            [$learner->id],
             permissions_manager::filter_sales_editable_userids($sales->id, [$learner->id])
         );
+        $this->assertArrayNotHasKey($learner->id, permissions_manager::sales_edit_blocks($sales->id, [$learner->id]));
+        $this->assertFalse(permissions_manager::user_has_sales_protected_role($learner->id));
+
+        role_assign($protected, $learner->id, \context_system::instance()->id);
         $blocks = permissions_manager::sales_edit_blocks($sales->id, [$learner->id]);
         $this->assertSame('protected', $blocks[$learner->id]['code']);
-        $this->assertContains('tmhiddenprotect', $blocks[$learner->id]['roles']);
-        $message = permissions_manager::sales_edit_block_message($blocks[$learner->id]);
-        $this->assertStringContainsString('tmhiddenprotect', $message);
-
-        $this->setUser($sales);
-        $this->assert_error('sales_role_protected_user', function() use ($learner, $visible) {
-            permissions_manager::save_system_roles_from_editor($learner->id, [$visible]);
-        });
+        $this->assertTrue(permissions_manager::user_has_sales_protected_role($learner->id));
     }
 
     public function test_course_role_is_not_changed_when_system_roles_change(): void {
