@@ -3,6 +3,13 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.21] - 2026-12-03 - Grading sync writes only when state changes
+
+### Fixed
+- The 10-minute grading sync still revisits open and completed requests. It no longer rewrites the request, learner rows, or `timemodified` when status and learner progress are unchanged, and it does not send a completion notice for that pass.
+- A real transition into completed still notifies and sets `timecompleted` to that transition, including a later completion after a new ungraded attempt reopens the request.
+- Deleting the activity on an already completed request records that the activity is gone without sending another completion notice or replacing `timecompleted`.
+
 ## [5.29.3] - 2026-10-21 - Site admin prereq bypass and auto-approve
 
 ### Changed

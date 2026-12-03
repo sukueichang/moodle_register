@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-03 — 批改同步只在實質變更時寫入
+
+- **需求：** 每 10 分鐘仍重掃未完成與已完成的批改申請，但沒有狀態或學員進度變化時，不要推進更新時間，也不要對歷史申請再發完成信。
+- **決策：** 判斷集中在 `grading_request_manager::sync_decision()`。排程、佇列與明細仍呼叫 `sync_request()`。`timecompleted` 只在從未完成轉成已完成時更新，包含再次評完。已完成申請遇到活動刪除時不發信、不改完成時間。成績來源與掃描範圍不變。
+- **影響範圍：** `classes/grading_request_manager.php`、`tests/grading_sync_decision_test.php`、SPEC §58.5。
+- **版本／狀態：** 5.29.21，待 Owner 驗收。
+
 ## 如何更新本檔
 
 每次需求討論結束並開始實作時，追加一節：

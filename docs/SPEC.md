@@ -2196,7 +2196,7 @@ delivery_mode = onsite：
 - 測驗：只看 `quiz_attempts.state = finished`。同一學員以 attempt 數字最大的那一筆為準。該筆 `sumgrades` 為空就是待評分，不採用較早 finished attempt 的分數，也不用成績簿補分，不用 `Not yet graded` 字串，也不再用 `requires_manual_grading()` 把空的 sumgrades 補成分數或把已有 sumgrades 改回待評分。該筆 `sumgrades` 有值時，依 attempt 由大到小採用第一筆已有分數的 finished attempt，顯示換算分數、該筆 `timefinish`，開始批改也開啟同一筆。in progress／overdue／abandoned 不參與。
 - 作業（assign）成績仍讀 gradebook，本規則不套用。
 
-**同步：** 打開／重新整理該張單即重讀；另加排程（約每 10–15 分）。排程會一併重掃「已完成」單據，以免新繳交尚未評分時狀態卡死。
+**同步：** 打開／重新整理該張單即重讀；另加排程（約每 10 分）。排程仍重掃未完成與已完成單據，以免新繳交尚未評分時狀態卡死。申請 `status`、`activitygone` 與學員列 `itemstatus` 都沒變時，不寫資料庫、不改 `timemodified`、不發信。佇列「更新時間」就是這個 `timemodified`。第一次從未完成變成已完成才發完成通知，並把 `timecompleted` 寫成這一次的時間；已完成之後又因新的未評分作答被打開、再次評完時，同樣再發一次並改寫 `timecompleted`。已完成的申請若活動被刪除，可把列改成查無並記下 `activitygone`，不再發完成信，也不改原來的 `timecompleted`。
 
 **查無：** 送出後帳號／繳交／活動消失 → 標「查無此人的作業／測驗」或「活動已不存在」，**不提供**會開出 error 的連結。查無列為終態，不擋整張完成。
 
