@@ -708,7 +708,7 @@ class permissions_manager {
     }
 
     /**
-     * @param int[] $roleids Desired system roles inside the sales adjustable list.
+     * @param int[] $roleids The one desired system role inside the sales adjustable list, or none.
      */
     public static function set_sales_user_system_roles(int $targetuserid, array $roleids): void {
         global $DB, $USER;
@@ -743,6 +743,9 @@ class permissions_manager {
             if (!in_array($roleid, $adjustable, true)) {
                 throw new \moodle_exception('sales_role_not_allowed', 'local_tm_course');
             }
+        }
+        if (count($roleids) > 1) {
+            throw new \moodle_exception('sales_role_single', 'local_tm_course');
         }
 
         $context = \context_system::instance();
@@ -803,6 +806,7 @@ class permissions_manager {
                 'locked' => false,
                 'lockmessage' => '',
                 'requireconfirm' => false,
+                'singleselect' => false,
             ];
         }
 
@@ -829,6 +833,7 @@ class permissions_manager {
             'locked' => $block !== '',
             'lockmessage' => isset($blocks[$targetuserid]) ? self::sales_edit_block_message($blocks[$targetuserid]) : '',
             'requireconfirm' => true,
+            'singleselect' => true,
         ];
     }
 

@@ -181,7 +181,7 @@ class sales_role_adjustment_test extends \advanced_testcase {
         $this->assertFalse($this->has_role_in_context($adjustable, $learner->id, $coursecontext->id));
     }
 
-    public function test_sales_can_add_and_remove_several_adjustable_roles_together(): void {
+    public function test_sales_keeps_only_one_adjustable_role(): void {
         $this->resetAfterTest();
         $sales = $this->make_sales();
         $learner = $this->getDataGenerator()->create_user();
@@ -196,15 +196,24 @@ class sales_role_adjustment_test extends \advanced_testcase {
         set_config('sales_adjustable_roleids', $first . ',' . $second, 'local_tm_course');
 
         $this->setUser($sales);
-        permissions_manager::save_system_roles_from_editor($learner->id, [$first, $second]);
+        $this->assert_error('sales_role_single', function() use ($learner, $first, $second) {
+            permissions_manager::save_system_roles_from_editor($learner->id, [$first, $second]);
+        });
+        $roles = permissions_manager::get_user_system_roleids($learner->id);
+        $this->assertNotContains($first, $roles);
+        $this->assertNotContains($second, $roles);
+        $this->assertContains($other, $roles);
+
+        permissions_manager::save_system_roles_from_editor($learner->id, [$first]);
         $roles = permissions_manager::get_user_system_roleids($learner->id);
         $this->assertContains($first, $roles);
-        $this->assertContains($second, $roles);
+        $this->assertNotContains($second, $roles);
         $this->assertContains($other, $roles);
         $this->assertFalse($this->has_role_in_context($first, $learner->id, $coursecontext->id));
         $this->assertTrue($this->has_role_in_context($courserole, $learner->id, $coursecontext->id));
 
         $payload = permissions_manager::editor_role_payload($learner->id);
+        $this->assertTrue($payload['singleselect']);
         $ids = array_map('intval', array_column($payload['roles'], 'id'));
         sort($ids);
         $expected = [$first, $second];
@@ -216,13 +225,19 @@ class sales_role_adjustment_test extends \advanced_testcase {
                 $assigned[] = (int)$role['id'];
             }
         }
-        sort($assigned);
-        $this->assertSame($expected, $assigned);
+        $this->assertSame([$first], $assigned);
 
         permissions_manager::save_system_roles_from_editor($learner->id, [$second]);
         $roles = permissions_manager::get_user_system_roleids($learner->id);
         $this->assertNotContains($first, $roles);
         $this->assertContains($second, $roles);
+        $this->assertContains($other, $roles);
+        $this->assertTrue($this->has_role_in_context($courserole, $learner->id, $coursecontext->id));
+
+        permissions_manager::save_system_roles_from_editor($learner->id, []);
+        $roles = permissions_manager::get_user_system_roleids($learner->id);
+        $this->assertNotContains($first, $roles);
+        $this->assertNotContains($second, $roles);
         $this->assertContains($other, $roles);
         $this->assertTrue($this->has_role_in_context($courserole, $learner->id, $coursecontext->id));
     }

@@ -2242,6 +2242,11 @@ function xmldb_local_tm_course_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120303, 'local', 'tm_course');
     }
 
+    if ($oldversion < 2026120304) {
+        // Sales role editor accepts one adjustable role. No schema change.
+        upgrade_plugin_savepoint(true, 2026120304, 'local', 'tm_course');
+    }
+
     return true;
 }
 

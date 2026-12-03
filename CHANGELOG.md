@@ -3,6 +3,11 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.24] - 2026-12-03 - Sales role editor is single-select
+
+### Changed
+- Sales can choose only one adjustable system role. Choosing another replaces the previous one, and "None" removes it. A save that names more than one role changes nothing. The site-administrator editor still allows several roles.
+
 ## [5.29.23] - 2026-12-03 - Protected roles count only at site level
 
 ### Changed
