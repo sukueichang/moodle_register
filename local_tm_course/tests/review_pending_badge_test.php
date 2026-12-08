@@ -61,8 +61,9 @@ class review_pending_badge_test extends \advanced_testcase {
         $this->insert_enrol($removed, (int) $removeduser->id, session_manager::ENROL_PENDING, 0, 0);
 
         $this->assertSame(0, reservation_application::pending_review_application_count());
-        $this->assertSame(3, session_manager::pending_enrolment_application_count());
-        $this->assertSame(3, $this->badge_for_admin());
+        // Two pending learners share one session. The badge counts that session once, plus the removed session.
+        $this->assertSame(2, session_manager::pending_enrolment_application_count());
+        $this->assertSame(2, $this->badge_for_admin());
     }
 
     public function test_only_submitted_dedicated_class_applications(): void {
@@ -109,14 +110,20 @@ class review_pending_badge_test extends \advanced_testcase {
         $this->insert_enrol($othersession, (int) $learner->id, session_manager::ENROL_PENDING, 1, 0);
         $this->insert_enrol($othersession, (int) $second->id, session_manager::ENROL_PENDING, 1, 0);
 
-        // Four enrolment rows, one class application. The class is not counted once per learner.
-        $this->assertSame(4, session_manager::pending_enrolment_application_count());
+        // Two session rows, one class application. Learners inside a session are not added again.
+        $this->assertSame(2, session_manager::pending_enrolment_application_count());
         $this->assertSame(1, reservation_application::pending_review_application_count());
-        $this->assertSame(5, $this->badge_for_admin());
+        $this->assertSame(3, $this->badge_for_admin());
 
         global $DB;
         $DB->set_field('local_tm_course_enrolments', 'status', session_manager::ENROL_APPROVED, ['id' => $first]);
-        $this->assertSame(3, session_manager::pending_enrolment_application_count());
+        // The first session still has another pending learner, so its row stays.
+        $this->assertSame(2, session_manager::pending_enrolment_application_count());
+        $this->assertSame(1, reservation_application::pending_review_application_count());
+        $DB->set_field('local_tm_course_enrolments', 'status', session_manager::ENROL_APPROVED, [
+            'sessionid' => $session,
+        ]);
+        $this->assertSame(1, session_manager::pending_enrolment_application_count());
         $this->assertSame(1, reservation_application::pending_review_application_count());
         $DB->set_field('local_tm_course_enrolments', 'status', session_manager::ENROL_APPROVED, [
             'reservation_initial_enrol' => 1,

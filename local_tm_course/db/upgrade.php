@@ -2292,6 +2292,11 @@ function xmldb_local_tm_course_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120307, 'local', 'tm_course');
     }
 
+    if ($oldversion < 2026120800) {
+        // Review entry badge counts pending session rows, not learners inside them. No schema change.
+        upgrade_plugin_savepoint(true, 2026120800, 'local', 'tm_course');
+    }
+
     return true;
 }
 

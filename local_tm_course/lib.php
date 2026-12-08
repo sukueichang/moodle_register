@@ -314,7 +314,9 @@ function local_tm_course_review_entry_presentation(string $label): array {
 
 /**
  * Pending review total for users who can open the review center.
- * Enrolment applications plus dedicated-class applications. Other users get 0.
+ * One per existing-course session still on the pending list, plus one per
+ * dedicated-class application still on that list. Learner headcount is not added.
+ * Other users get 0.
  */
 function local_tm_course_review_pending_badge_count(): int {
     if (!isloggedin() || isguestuser()) {

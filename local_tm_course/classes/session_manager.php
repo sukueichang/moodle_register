@@ -495,20 +495,18 @@ class session_manager {
     }
 
     /**
-     * Pending enrolment applications on the review center's default filter.
-     * One count per enrolment row, including business batch rows and dedicated-class
-     * initial rows. Approved, rejected, cancelled, and waitlisted rows are not included.
+     * Sessions on the review center's default pending filter.
+     * One count per session row, not per learner inside that session.
+     * A session stays in the count while it still has at least one pending enrolment,
+     * including business batch rows, dedicated-class initial rows, and removed sessions.
+     * Approved, rejected, cancelled, and waitlisted enrolments do not keep a session here.
      */
     public static function pending_enrolment_application_count(): int {
         global $DB;
         if (!$DB->get_manager()->table_exists('local_tm_course_enrolments')) {
             return 0;
         }
-        $total = 0;
-        foreach (self::get_enrolment_review_rows(self::ENROL_PENDING) as $row) {
-            $total += (int) $row->pending_count;
-        }
-        return $total;
+        return count(self::get_enrolment_review_rows(self::ENROL_PENDING));
     }
 
     /**
