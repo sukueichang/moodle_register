@@ -70,6 +70,48 @@ class enrolment_status_detail_test extends \advanced_testcase {
         $this->assertSame(session_manager::ENROL_APPROVED, (int) $row->status);
         $this->assertSame($adminid, (int) $row->status_actorid);
         $this->assertNotSame(0, (int) $row->status_actorid);
+        $this->assertSame(1, (int) ($result['admin_auto_approved'] ?? 0));
+    }
+
+    public function test_manage_admin_batch_auto_approves_but_sales_and_reservation_initial_stay_pending(): void {
+        $this->resetAfterTest(true);
+        $learner = $this->learner();
+        $other = $this->learner();
+        $sales = $this->getDataGenerator()->create_user(['institution' => 'Techman']);
+        $manager = $this->getDataGenerator()->create_user(['institution' => 'Techman']);
+        $this->assign_manage($manager);
+
+        $mansession = $this->insert_session(session_manager::APPROVAL_MANUAL);
+        $manageresult = enrolment_manager::batch_enrol_pending($mansession, (int) $manager->id, [
+            ['userid' => (int) $learner->id, 'desk_number' => 1],
+        ], true);
+        $this->assertSame(1, (int) $manageresult['processed'], json_encode($manageresult['skipped']));
+        $this->assertSame(1, (int) ($manageresult['admin_auto_approved'] ?? 0));
+        $row = $this->row((int) $manageresult['enrolment_ids'][0]);
+        $this->assertSame(session_manager::ENROL_APPROVED, (int) $row->status);
+        $this->assertSame((int) $manager->id, (int) $row->status_actorid);
+        $this->assertStringContainsString('admin#', (string) $row->notes);
+
+        $salessession = $this->insert_session(session_manager::APPROVAL_MANUAL);
+        $salesresult = enrolment_manager::batch_enrol_pending($salessession, (int) $sales->id, [
+            ['userid' => (int) $other->id, 'desk_number' => 1],
+        ]);
+        $this->assertSame(1, (int) $salesresult['processed'], json_encode($salesresult['skipped']));
+        $this->assertSame(0, (int) ($salesresult['admin_auto_approved'] ?? 0));
+        $row = $this->row((int) $salesresult['enrolment_ids'][0]);
+        $this->assertSame(session_manager::ENROL_PENDING, (int) $row->status);
+
+        $dedicated = $this->insert_session(session_manager::APPROVAL_MANUAL);
+        $dedicatedlearner = $this->learner();
+        $dedicatedresult = enrolment_manager::batch_enrol_pending($dedicated, (int) $manager->id, [[
+            'userid' => (int) $dedicatedlearner->id,
+            'reservation_initial' => 1,
+        ]], true);
+        $this->assertSame(1, (int) $dedicatedresult['processed'], json_encode($dedicatedresult['skipped']));
+        $this->assertSame(0, (int) ($dedicatedresult['admin_auto_approved'] ?? 0));
+        $row = $this->row((int) $dedicatedresult['enrolment_ids'][0]);
+        $this->assertSame(session_manager::ENROL_PENDING, (int) $row->status);
+        $this->assertSame(1, (int) $row->reservation_initial_enrol);
     }
 
     public function test_batch_and_dedicated_class_record_the_submitter_not_the_learner(): void {
@@ -342,6 +384,14 @@ class enrolment_status_detail_test extends \advanced_testcase {
 
     private function learner(): \stdClass {
         return $this->getDataGenerator()->create_user(['institution' => 'Techman']);
+    }
+
+    private function assign_manage(\stdClass $user): void {
+        $context = \context_system::instance();
+        $roleid = $this->getDataGenerator()->create_role();
+        assign_capability('local/tm_course:manage', CAP_ALLOW, $roleid, $context->id, true);
+        role_assign($roleid, (int) $user->id, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
     }
 
     private function insert_session(int $approvalmode): int {

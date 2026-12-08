@@ -2360,7 +2360,8 @@ class enrolment_manager {
      *   skipped:array<int,array{userid:int,reason:string,a?:mixed,message?:string}>,
      *   enrolment_ids:int[],
      *   prereq_bypassed:array<int,array{userid:int,email:string,name:string,missing:array}>,
-     *   siteadmin_auto_approved:int
+     *   siteadmin_auto_approved:int,
+     *   admin_auto_approved:int
      * }
      */
     public static function batch_enrol_pending(
@@ -2397,7 +2398,8 @@ class enrolment_manager {
      *   skipped:array<int,array{userid:int,reason:string,a?:mixed,message?:string}>,
      *   enrolment_ids:int[],
      *   prereq_bypassed:array<int,array{userid:int,email:string,name:string,missing:array}>,
-     *   siteadmin_auto_approved:int
+     *   siteadmin_auto_approved:int,
+     *   admin_auto_approved:int
      * }
      */
     private static function batch_enrol_pending_while_locked(
@@ -2469,12 +2471,13 @@ class enrolment_manager {
         // Only Moodle site administrators may skip prerequisite checks. Capability manage is not enough.
         $siteadminactor = is_siteadmin($actorid);
         $allowprereqbypass = $bypassprerequisite && $siteadminactor;
+        $autoapproveactor = self::actor_may_auto_approve_batch($actorid);
 
         $processed = 0;
         $skipped = [];
         $enrolmentids = [];
         $prereqbypassed = [];
-        $siteadminautoapproved = 0;
+        $adminautoapproved = 0;
 
         foreach ($entries as $row) {
             $userid = (int) ($row['userid'] ?? 0);
@@ -2501,10 +2504,10 @@ class enrolment_manager {
                 );
                 $enrolmentids[] = $eid;
                 $processed++;
-                if ($siteadminactor && $isreallearner) {
+                if ($autoapproveactor && $isreallearner && empty($row['reservation_initial'])) {
                     $fresh = $DB->get_record('local_tm_course_enrolments', ['id' => $eid], 'id,status', IGNORE_MISSING);
                     if ($fresh && (int) $fresh->status === session_manager::ENROL_APPROVED) {
-                        $siteadminautoapproved++;
+                        $adminautoapproved++;
                     }
                 }
                 if ($preeval !== null && empty($preeval['met'])) {
@@ -2539,8 +2542,24 @@ class enrolment_manager {
             'skipped'   => $skipped,
             'enrolment_ids' => $enrolmentids,
             'prereq_bypassed' => $prereqbypassed,
-            'siteadmin_auto_approved' => $siteadminautoapproved,
+            // Legacy key kept for callers that still read the site-admin-only name.
+            'siteadmin_auto_approved' => $adminautoapproved,
+            'admin_auto_approved' => $adminautoapproved,
         ];
+    }
+
+    /**
+     * Site admins and manage-capability admins approve real learners at batch submit time.
+     * Sales and other actors still create pending rows.
+     */
+    private static function actor_may_auto_approve_batch(int $actorid): bool {
+        if ($actorid < 2) {
+            return false;
+        }
+        if (is_siteadmin($actorid)) {
+            return true;
+        }
+        return has_capability('local/tm_course:manage', \context_system::instance(), $actorid);
     }
 
     /**
@@ -3377,6 +3396,7 @@ class enrolment_manager {
         // Prerequisite bypass is restricted to Moodle site administrators (is_siteadmin).
         // local/tm_course:manage alone must never skip the check.
         $siteadminactor = is_siteadmin($actorid);
+        $autoapproveactor = self::actor_may_auto_approve_batch($actorid);
         $didprereqbypass = false;
         if (!$skipchecks) {
             if ($bypassprerequisite && $siteadminactor) {
@@ -3459,15 +3479,16 @@ class enrolment_manager {
             'userid'    => $userid,
         ], '*', IGNORE_MISSING);
 
-        // Site admin proxy enrolments for real learners are approved immediately.
+        // Manage / site-admin proxy enrolments for real learners are approved immediately.
+        // Dedicated-class initial rows and unnamed seat placeholders stay pending.
         $status = session_manager::ENROL_PENDING;
-        if ($siteadminactor && !$skipchecks) {
+        if ($autoapproveactor && !$skipchecks && $reservationinitial === 0) {
             $status = session_manager::ENROL_APPROVED;
         }
 
         // Audit: persist on enrolment.notes only. Never call debugging() here —
         // test sites often run with debug display on, and any debugging() level
-        // surfaces a stack trace after a successful site-admin force enrol.
+        // surfaces a stack trace after a successful admin force enrol.
         $auditnote = '';
         if ($didprereqbypass) {
             $auditnote = get_string('siteadmin_prereq_bypass_note', 'local_tm_course', (object) [
@@ -3476,8 +3497,8 @@ class enrolment_manager {
                 'sessionid' => $sessionid,
                 'time' => userdate(time(), get_string('strftimedatetimeshort')),
             ]);
-        } else if ($status === session_manager::ENROL_APPROVED && $siteadminactor) {
-            $auditnote = get_string('siteadmin_auto_approve_note', 'local_tm_course', (object) [
+        } else if ($status === session_manager::ENROL_APPROVED && $autoapproveactor) {
+            $auditnote = get_string('admin_batch_auto_approve_note', 'local_tm_course', (object) [
                 'adminid' => $actorid,
                 'learnerid' => $userid,
                 'sessionid' => $sessionid,
@@ -3541,7 +3562,7 @@ class enrolment_manager {
         }
 
         if ($status === session_manager::ENROL_APPROVED) {
-            self::finalize_siteadmin_batch_approval($enrolid, $session, $userid);
+            self::finalize_admin_batch_approval($enrolid, $session, $userid);
         }
 
         if ($recalc) {
@@ -3551,9 +3572,9 @@ class enrolment_manager {
     }
 
     /**
-     * LMS sync + approval notice after a site-admin batch row is created as approved.
+     * LMS sync + approval notice after an admin batch row is created as approved.
      */
-    private static function finalize_siteadmin_batch_approval(int $enrolid, \stdClass $session, int $userid): void {
+    private static function finalize_admin_batch_approval(int $enrolid, \stdClass $session, int $userid): void {
         global $DB;
         $enrol = $DB->get_record('local_tm_course_enrolments', ['id' => $enrolid], '*', IGNORE_MISSING);
         if (!$enrol) {
@@ -3572,12 +3593,12 @@ class enrolment_manager {
             attendance_manager::add_to_group((int) $session->id, $syncuserid);
             self::audit_enrolment_sync_health($enrolid, false);
         } catch (\Throwable $e) {
-            debugging('TM Course siteadmin auto-approve LMS sync failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            debugging('TM Course admin auto-approve LMS sync failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
         }
         try {
             notification_helper::notify_approval_result($enrolid, true, '');
         } catch (\Throwable $e) {
-            debugging('TM Course siteadmin auto-approve notify failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
+            debugging('TM Course admin auto-approve notify failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
         }
     }
 
