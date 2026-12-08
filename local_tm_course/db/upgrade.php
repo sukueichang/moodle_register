@@ -2297,6 +2297,16 @@ function xmldb_local_tm_course_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120800, 'local', 'tm_course');
     }
 
+    if ($oldversion < 2026120801) {
+        // Manage / site-admin batch enrol auto-approves real learners. No schema change.
+        upgrade_plugin_savepoint(true, 2026120801, 'local', 'tm_course');
+    }
+
+    if ($oldversion < 2026120802) {
+        // Manage / site-admin batch also auto-approves unnamed seat holds. No schema change.
+        upgrade_plugin_savepoint(true, 2026120802, 'local', 'tm_course');
+    }
+
     return true;
 }
 

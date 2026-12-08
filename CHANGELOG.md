@@ -3,6 +3,22 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.30] - 2026-12-08 - Admin batch seat holds auto-approve
+
+### Changed
+- Admin batch enrol also auto-approves unnamed seat holds (`卡位`). They no longer stay pending for a second review click. Dedicated-class initial rows stay pending.
+
+## [5.29.29] - 2026-12-08 - Admin batch enrol auto-approves
+
+### Changed
+- Users with `local/tm_course:manage` (and site admins) approve real learners when they submit batch enrol. They no longer need a second pass on the enrolment review page.
+- Sales batch enrol still creates pending rows. Prerequisite bypass remains site-admin only. Dedicated-class initial rows stay pending.
+
+## [5.29.28] - 2026-12-08 - Review badge counts list rows
+
+### Changed
+- The review-entry badge `(N)` counts pending session rows plus pending dedicated-class applications, not the number of learners waiting inside a session.
+
 ## [5.29.27] - 2026-12-03 - Calendar cancel button matches the roster button
 
 ### Fixed

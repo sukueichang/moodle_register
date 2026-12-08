@@ -79,7 +79,8 @@ check(strpos($enrol, 'if (!$skipchecks) {') !== false, '2 real learners still hi
 check(strpos($enrol, 'is_siteadmin($actorid)') !== false, '1.3 site-admin bypass uses is_siteadmin only');
 check(strpos($enrol, 'local/tm_course:manage alone must never skip') !== false
     || strpos($enrol, 'Manage / sales roles never bypass') !== false, 'non-siteadmin manage cannot bypass');
-check(strpos($enrol, 'ENROL_APPROVED') !== false && strpos($enrol, 'finalize_siteadmin_batch_approval') !== false, 'site-admin proxy auto-approves');
+check(strpos($enrol, 'ENROL_APPROVED') !== false && strpos($enrol, 'finalize_admin_batch_approval') !== false, 'admin proxy auto-approves');
+check(strpos($enrol, 'actor_may_auto_approve_batch') !== false, 'manage / site-admin share batch auto-approve gate');
 check(strpos($enrol, 'siteadmin_prereq_bypass_note') !== false, 'prereq bypass leaves a notes audit trail');
 check(strpos($enrol, 'error_batch_seat_prerequisite') !== false, 'placeholder seats cannot skip a prerequisite session');
 check(strpos($enrol, 'function cancel(') !== false && strpos($enrol, 'ENROL_CANCELLED') !== false, 'cancel goes to cancelled');
