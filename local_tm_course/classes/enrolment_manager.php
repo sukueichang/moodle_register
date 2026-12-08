@@ -2504,7 +2504,7 @@ class enrolment_manager {
                 );
                 $enrolmentids[] = $eid;
                 $processed++;
-                if ($autoapproveactor && $isreallearner && empty($row['reservation_initial'])) {
+                if ($autoapproveactor && empty($row['reservation_initial'])) {
                     $fresh = $DB->get_record('local_tm_course_enrolments', ['id' => $eid], 'id,status', IGNORE_MISSING);
                     if ($fresh && (int) $fresh->status === session_manager::ENROL_APPROVED) {
                         $adminautoapproved++;
@@ -3479,10 +3479,10 @@ class enrolment_manager {
             'userid'    => $userid,
         ], '*', IGNORE_MISSING);
 
-        // Manage / site-admin proxy enrolments for real learners are approved immediately.
-        // Dedicated-class initial rows and unnamed seat placeholders stay pending.
+        // Manage / site-admin proxy enrolments are approved immediately (real learners and
+        // unnamed seat holds). Dedicated-class initial rows stay pending for enrolment review.
         $status = session_manager::ENROL_PENDING;
-        if ($autoapproveactor && !$skipchecks && $reservationinitial === 0) {
+        if ($autoapproveactor && $reservationinitial === 0) {
             $status = session_manager::ENROL_APPROVED;
         }
 

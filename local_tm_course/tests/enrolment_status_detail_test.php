@@ -112,6 +112,23 @@ class enrolment_status_detail_test extends \advanced_testcase {
         $row = $this->row((int) $dedicatedresult['enrolment_ids'][0]);
         $this->assertSame(session_manager::ENROL_PENDING, (int) $row->status);
         $this->assertSame(1, (int) $row->reservation_initial_enrol);
+
+        $seatsession = $this->insert_session(session_manager::APPROVAL_MANUAL);
+        $holderid = enrolment_manager::create_placeholder_holder_user($seatsession, 1, '群創');
+        $seatresult = enrolment_manager::batch_enrol_pending($seatsession, (int) $manager->id, [[
+            'userid' => $holderid,
+            'institution' => '群創',
+            'desk_number' => 1,
+            'placeholder_seq' => 1,
+            'seat_company' => '群創',
+            'is_placeholder_holder' => true,
+            'diet' => ['choice' => 'A'],
+        ]], true);
+        $this->assertSame(1, (int) $seatresult['processed'], json_encode($seatresult['skipped']));
+        $this->assertSame(1, (int) ($seatresult['admin_auto_approved'] ?? 0));
+        $row = $this->row((int) $seatresult['enrolment_ids'][0]);
+        $this->assertSame(session_manager::ENROL_APPROVED, (int) $row->status);
+        $this->assertSame(1, (int) $row->placeholder_seq);
     }
 
     public function test_batch_and_dedicated_class_record_the_submitter_not_the_learner(): void {

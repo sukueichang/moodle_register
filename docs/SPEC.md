@@ -1864,7 +1864,7 @@ delivery_mode = onsite：
 | 角色 | 未達先修者／送出後狀態 |
 |------|------------|
 | **業務**（`user_can_batch_enrol()`，非 Site Admin、非 manage） | **略過（skipped）**；符合者照常 **pending**；成功訊息含略過筆數與原因 |
-| **一般 manage**（`local/tm_course:manage`，非 Site Admin） | **不可 bypass** 先修；未達先修者拒絕建立。真實學員代報**直接核准**（不經待審；寫入 `notes`、LMS 同步、核准通知）。無名卡位與專班初審列（`reservation_initial`）仍 pending |
+| **一般 manage**（`local/tm_course:manage`，非 Site Admin） | **不可 bypass** 先修；未達先修者拒絕建立。代報**直接核准**（真實學員與無名卡位；不經待審；寫入 `notes`、核准通知；真實學員另做 LMS 同步）。專班初審列（`reservation_initial`）仍 pending |
 | **Site Admin**（僅 Moodle `is_siteadmin()`） | **可 bypass** 先修；代報**直接核准**（同上）；成功訊息另列豁免摘要；`notes` 留下可追蹤紀錄。重複報名／時段衝突等完整性檢查仍執行 |
 
 ### 53.7 技術備註（維運）

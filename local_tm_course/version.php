@@ -8,7 +8,7 @@
 
 /**
  * TM Course Management Plugin
- * Version: 5.29.29
+ * Version: 5.29.30
  * @package    local_tm_course
  * @copyright  2024 Techman Robot
  * @license    GNU GPL v3 or later
@@ -16,8 +16,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version   = 2026120801;   // 5.29.29 admin batch enrol auto-approves
-$plugin->release   = '5.29.29';
+$plugin->version   = 2026120802;   // 5.29.30 admin batch seat holds auto-approve
+$plugin->release   = '5.29.30';
 $plugin->requires  = 2020060900;   // Moodle 3.9+ (compatible with 3.10.x)
 $plugin->component = 'local_tm_course';
 $plugin->maturity  = MATURITY_BETA;
