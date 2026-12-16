@@ -311,8 +311,8 @@ $pluginver = local_tm_course_plugin_version_info();
     </td>
     <td data-label="<?php echo get_string('tcms_sync_col', 'local_tm_course'); ?>">
         <?php
-        if ($is_room_closed) {
-            echo '<span class="text-muted">&mdash;</span>';
+        if ($is_room_closed && tcms_sync_manager::is_tcms_owned_room_occupancy($s)) {
+            echo '<span class="text-muted" title="TCMS">&mdash;</span>';
         } else if (!tcms_sync_manager::is_enabled()) {
             echo '<span class="text-muted" title="' . s(get_string('tcms_sync_off_hint', 'local_tm_course')) . '">'
                 . get_string('tcms_sync_off', 'local_tm_course') . '</span>';

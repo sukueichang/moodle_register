@@ -3,6 +3,15 @@
 本檔案記錄 `local_tm_course`（TM Course Management Plugin）的版本變更。
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本號對應 `local_tm_course/version.php` 的 `$plugin->release`。
 
+## [5.29.31] - 2026-12-16 - Sync Moodle「教室未開放」to TCMS calendar
+
+### Added
+- Moodle-owned `room_closed` occupancy now pushes to TCMS as `kpiArea=教室借用` / `countForKpi=false` (create, update, delete, reconcile backfill).
+
+### Changed
+- TCMS-owned occupancy (`tcms_sync_status=from_tcms`) still does **not** push back to TCMS (avoids duplicate calendar rows).
+- Standard course → A-1 sync rules unchanged. Classroom conflict checks unchanged.
+
 ## [5.29.30] - 2026-12-08 - Admin batch seat holds auto-approve
 
 ### Changed
