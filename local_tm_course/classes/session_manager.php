@@ -574,7 +574,16 @@ class session_manager {
             $record->tcms_last_synced = $now;
         }
 
-        return (int)$DB->insert_record('local_tm_course_sessions', $record);
+        $id = (int)$DB->insert_record('local_tm_course_sessions', $record);
+        // Moodle-owned occupancy → TCMS calendar (never push TCMS-owned from_tcms rows).
+        if ($tcmssessionid === '') {
+            try {
+                tcms_sync_manager::push_session($id);
+            } catch (\Throwable $t) {
+                debugging('TCMS sync failed on room_closed create: ' . $t->getMessage(), DEBUG_DEVELOPER);
+            }
+        }
+        return $id;
     }
 
     /**
@@ -629,6 +638,15 @@ class session_manager {
         }
 
         $DB->update_record('local_tm_course_sessions', $session);
+
+        // Moodle-owned occupancy updates push to TCMS; TCMS-owned rows stay inbound-only.
+        if ((string) ($session->tcms_sync_status ?? '') !== 'from_tcms') {
+            try {
+                tcms_sync_manager::push_session($id);
+            } catch (\Throwable $t) {
+                debugging('TCMS sync failed on room_closed update: ' . $t->getMessage(), DEBUG_DEVELOPER);
+            }
+        }
     }
 
     /**

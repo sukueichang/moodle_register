@@ -223,6 +223,56 @@ class tcms_sync_test extends \advanced_testcase {
         ]);
     }
 
+    public function test_room_closed_payload_and_sync_gates(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        set_config('tcms_sync_enabled', 1, 'local_tm_course');
+        set_config('tcms_sync_from_date', '', 'local_tm_course');
+
+        $start = strtotime('2026-10-20 09:00:00');
+        $now = time();
+        $roomid = $DB->insert_record('local_tm_course_sessions', (object) [
+            'courseid' => 0,
+            'classroomid' => 1,
+            'name' => '教室未開放',
+            'location' => 'HQ',
+            'teaching_language' => session_manager::LANG_ZH_TW,
+            'delivery_mode' => session_manager::DELIVERY_ONSITE,
+            'starttime' => $start,
+            'endtime' => $start + HOURSECS,
+            'duration_hours' => 1,
+            'num_desks' => 0,
+            'persons_per_desk' => 1,
+            'approval_mode' => session_manager::APPROVAL_AUTO,
+            'status' => session_manager::STATUS_CLOSED,
+            'auto_close_exempt' => 0,
+            'timecreated' => $now,
+            'timemodified' => $now,
+            'createdby' => 0,
+            'session_kind' => session_manager::SESSION_KIND_ROOM_CLOSED,
+            'removed' => 0,
+        ]);
+        $owned = $DB->get_record('local_tm_course_sessions', ['id' => $roomid], '*', MUST_EXIST);
+        $this->assertTrue(tcms_sync_manager::should_sync_session($owned));
+        $this->assertFalse(tcms_sync_manager::is_tcms_owned_room_occupancy($owned));
+
+        $payload = tcms_sync_manager::build_payload($owned);
+        $this->assertIsArray($payload);
+        $this->assertSame('教室借用', $payload['kpiArea']);
+        $this->assertFalse($payload['countForKpi']);
+        $this->assertSame(['教室借用'], $payload['courseTypes']);
+        $this->assertSame('To Do', $payload['status']);
+        $this->assertNull($payload['moodleCourseId']);
+        $this->assertSame(0, $payload['studentCount']);
+        $this->assert_legacy_payload_keys($payload);
+
+        $DB->set_field('local_tm_course_sessions', 'tcms_sync_status', 'from_tcms', ['id' => $roomid]);
+        $DB->set_field('local_tm_course_sessions', 'tcms_session_id', 'sess_tcms_own', ['id' => $roomid]);
+        $fromtcms = $DB->get_record('local_tm_course_sessions', ['id' => $roomid], '*', MUST_EXIST);
+        $this->assertTrue(tcms_sync_manager::is_tcms_owned_room_occupancy($fromtcms));
+        $this->assertFalse(tcms_sync_manager::should_sync_session($fromtcms));
+    }
+
     public function test_sync_from_date_threshold(): void {
         $this->resetAfterTest(true);
         set_config('tcms_sync_from_date', '2026-08-01', 'local_tm_course');

@@ -27,14 +27,32 @@ class tcms_sync_manager {
     }
 
     /**
-     * Whether this session row should sync to TCMS (standard course sessions only).
+     * Occupancy rows created by TCMS inbound API (must not push back to TCMS).
+     */
+    public static function is_tcms_owned_room_occupancy(\stdClass $session): bool {
+        if (!session_manager::is_room_closed_session($session)) {
+            return false;
+        }
+        return (string) ($session->tcms_sync_status ?? '') === 'from_tcms';
+    }
+
+    /**
+     * Whether this session row should sync to TCMS.
+     * Standard course sessions: enabled course + sync-from date.
+     * Moodle-owned room_closed: sync-from date only (never from_tcms).
      */
     public static function should_sync_session(\stdClass $session): bool {
         if (!self::is_enabled()) {
             return false;
         }
-        if (session_manager::is_room_closed_session($session) || session_manager::is_removed($session)) {
+        if (session_manager::is_removed($session)) {
             return false;
+        }
+        if (session_manager::is_room_closed_session($session)) {
+            if (self::is_tcms_owned_room_occupancy($session)) {
+                return false;
+            }
+            return self::session_meets_sync_from_date($session);
         }
         $kind = (string) ($session->session_kind ?? session_manager::SESSION_KIND_STANDARD);
         if ($kind !== session_manager::SESSION_KIND_STANDARD) {
@@ -142,8 +160,8 @@ class tcms_sync_manager {
         if (!$force && !self::is_enabled()) {
             return;
         }
-        // Room blocks owned by TCMS must not trigger Moodle→TCMS delete.
-        if (session_manager::is_room_closed_session($session)) {
+        // TCMS-owned occupancy mirrors must not trigger Moodle→TCMS delete.
+        if (self::is_tcms_owned_room_occupancy($session)) {
             return;
         }
         if (!$force) {
@@ -173,7 +191,7 @@ class tcms_sync_manager {
      * @return array{ok:bool,skipped:bool,error:string}
      */
     public static function delete_remote_for_session_result(\stdClass $session): array {
-        if (session_manager::is_room_closed_session($session)) {
+        if (self::is_tcms_owned_room_occupancy($session)) {
             return ['ok' => true, 'skipped' => true, 'error' => ''];
         }
         if (!self::is_enabled()) {
@@ -245,7 +263,7 @@ class tcms_sync_manager {
         );
 
         foreach ($sessions as $session) {
-            if (session_manager::is_room_closed_session($session)) {
+            if (self::is_tcms_owned_room_occupancy($session)) {
                 continue;
             }
             $url = tcms_endpoint::session_item_url($base, (int) $session->id);
@@ -307,24 +325,42 @@ class tcms_sync_manager {
             return $stats;
         }
 
-        $enabled = enabled_course_manager::get_enabled_ids();
-        if (empty($enabled)) {
-            return $stats;
-        }
-
-        list($insql, $params) = $DB->get_in_or_equal($enabled, SQL_PARAMS_NAMED, 'c');
-        $params['kind'] = session_manager::SESSION_KIND_STANDARD;
         $fromsql = '';
         $fromts = self::sync_from_timestamp();
         if ($fromts > 0) {
             $fromsql = ' AND starttime >= :syncfrom';
-            $params['syncfrom'] = $fromts;
         }
-        $sessions = $DB->get_records_select(
-            'local_tm_course_sessions',
-            "session_kind = :kind AND courseid $insql" . $fromsql,
-            $params
-        );
+
+        $sessions = [];
+        $enabled = enabled_course_manager::get_enabled_ids();
+        if (!empty($enabled)) {
+            list($insql, $params) = $DB->get_in_or_equal($enabled, SQL_PARAMS_NAMED, 'c');
+            $params['kind'] = session_manager::SESSION_KIND_STANDARD;
+            if ($fromts > 0) {
+                $params['syncfrom'] = $fromts;
+            }
+            $sessions = $DB->get_records_select(
+                'local_tm_course_sessions',
+                "session_kind = :kind AND courseid $insql" . $fromsql,
+                $params
+            );
+        }
+
+        $roomparams = [
+            'kind' => session_manager::SESSION_KIND_ROOM_CLOSED,
+            'from_tcms' => 'from_tcms',
+        ];
+        if ($fromts > 0) {
+            $roomparams['syncfrom'] = $fromts;
+        }
+        $roomsql = "session_kind = :kind
+                      AND COALESCE(removed, 0) = 0
+                      AND (tcms_sync_status IS NULL OR tcms_sync_status = '' OR tcms_sync_status <> :from_tcms)"
+            . $fromsql;
+        $rooms = $DB->get_records_select('local_tm_course_sessions', $roomsql, $roomparams);
+        foreach ($rooms as $id => $room) {
+            $sessions[$id] = $room;
+        }
 
         foreach ($sessions as $session) {
             if (!self::should_sync_session($session)) {
@@ -364,11 +400,17 @@ class tcms_sync_manager {
         $enddt = new \DateTime('@' . $end);
         $enddt->setTimezone(new \DateTimeZone($tz));
 
+        $isroomclosed = session_manager::is_room_closed_session($session);
         $courseid = (int) $session->courseid;
-        $course = $DB->get_record('course', ['id' => $courseid], 'id,fullname', IGNORE_MISSING);
+        $course = ($courseid > 0)
+            ? $DB->get_record('course', ['id' => $courseid], 'id,fullname', IGNORE_MISSING)
+            : false;
         $title = trim((string) $session->name);
         if ($title === '' && $course) {
             $title = format_string($course->fullname, true) . ' ' . $startdt->format('Y/m/d');
+        }
+        if ($title === '' && $isroomclosed) {
+            $title = get_string('session_room_closed_default_title', 'local_tm_course');
         }
 
         $classroomid = (int) ($session->classroomid ?? 0);
@@ -381,15 +423,28 @@ class tcms_sync_manager {
         }
 
         $location = self::resolve_location($session, $classroomid, $classroomname);
-        $coursetypes = self::resolve_course_types($courseid, $course ? $course->fullname : '');
-
-        $status = self::map_status_to_tcms((int) $session->status);
-        $enrolstats = self::collect_enrolment_stats((int) $session->id);
+        if ($isroomclosed) {
+            $coursetypes = ['教室借用'];
+            $status = 'To Do';
+            $kpiArea = '教室借用';
+            $countForKpi = false;
+            $enrolstats = [
+                'customerNames' => '',
+                'customerCount' => 0,
+                'studentCount' => 0,
+            ];
+        } else {
+            $coursetypes = self::resolve_course_types($courseid, $course ? $course->fullname : '');
+            $status = self::map_status_to_tcms((int) $session->status);
+            $kpiArea = 'A-1';
+            $countForKpi = true;
+            $enrolstats = self::collect_enrolment_stats((int) $session->id);
+        }
 
         $core = [
             'source' => 'moodle',
             'moodleSessionId' => (int) $session->id,
-            'moodleCourseId' => $courseid,
+            'moodleCourseId' => $courseid > 0 ? $courseid : null,
             'title' => $title,
             'startDate' => $startdt->format('Y-m-d'),
             'endDate' => $enddt->format('Y-m-d'),
@@ -400,10 +455,10 @@ class tcms_sync_manager {
             'moodleClassroomId' => $classroomid > 0 ? $classroomid : null,
             'moodleClassroomName' => $classroomname,
             'deliveryMode' => (string) ($session->delivery_mode ?? session_manager::DELIVERY_ONSITE),
-            'teachingLanguage' => (string) $session->teaching_language,
+            'teachingLanguage' => (string) ($session->teaching_language ?? session_manager::LANG_ZH_TW),
             'status' => $status,
-            'kpiArea' => 'A-1',
-            'countForKpi' => true,
+            'kpiArea' => $kpiArea,
+            'countForKpi' => $countForKpi,
             'customerNames' => $enrolstats['customerNames'],
             'customerCount' => $enrolstats['customerCount'],
             'studentCount' => $enrolstats['studentCount'],
