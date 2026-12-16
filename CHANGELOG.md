@@ -12,6 +12,9 @@
 - TCMS-owned occupancy (`tcms_sync_status=from_tcms`) still does **not** push back to TCMS (avoids duplicate calendar rows).
 - Standard course → A-1 sync rules unchanged. Classroom conflict checks unchanged.
 
+### Acceptance
+- Owner 2026-12-16：「測試沒問題了，課程外掛跟tcms可以走結案程序」。PR #25 merged to `main` (`2ce3aab`). TCMS side: `production-20261216-0850` / MR !65.
+
 ## [5.29.30] - 2026-12-08 - Admin batch seat holds auto-approve
 
 ### Changed
